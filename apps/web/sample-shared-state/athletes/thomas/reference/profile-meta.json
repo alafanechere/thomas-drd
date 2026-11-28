@@ -1,0 +1,6 @@
+{
+  "url": "https://www.strava.com/athletes/example",
+  "scrapedAt": "2026-02-01T10:00:00Z",
+  "sportsDetected": ["trail", "running", "hiking", "cycling"],
+  "zones": ["Alps", "Prealps"]
+}

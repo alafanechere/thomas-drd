@@ -1,0 +1,9 @@
+{
+  "sport": "hiking",
+  "start": "2026-03-12T09:00:00+01:00",
+  "title": "Vertical hike with poles",
+  "distanceM": 11200,
+  "durationS": 14400,
+  "elevationGainM": 1100,
+  "photoRefs": []
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "id": "le-illness-apr",
+    "kind": "illness",
+    "start": "2026-04-12",
+    "end": "2026-04-18",
+    "note": "Seasonal cold — easy walks only"
+  },
+  {
+    "id": "le-vacation-jul",
+    "kind": "vacation",
+    "start": "2026-07-05",
+    "end": "2026-07-14",
+    "note": "Family trip — optional easy hikes"
+  }
+]

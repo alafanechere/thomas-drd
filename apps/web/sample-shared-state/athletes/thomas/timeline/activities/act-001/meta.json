@@ -1,0 +1,9 @@
+{
+  "sport": "trail",
+  "start": "2026-03-08T08:00:00+01:00",
+  "title": "Long trail — Flégère",
+  "distanceM": 24100,
+  "durationS": 12600,
+  "elevationGainM": 1620,
+  "photoRefs": ["trail-1.svg"]
+}
