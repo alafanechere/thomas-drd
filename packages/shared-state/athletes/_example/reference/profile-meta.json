@@ -1,6 +1,20 @@
 {
   "url": "https://www.strava.com/athletes/0",
-  "scrapedAt": null,
-  "sportsDetected": ["trail", "running", "hiking", "cycling"],
-  "zones": []
+  "scrapedAt": "2026-11-28T22:27:11.661Z",
+  "sportsDetected": [
+    "trail",
+    "running",
+    "hiking",
+    "cycling"
+  ],
+  "zones": [
+    "Bugey",
+    "Chartreuse",
+    "Lyon",
+    "Vercors"
+  ],
+  "sourceAthleteId": "0",
+  "scrapeMode": "fixture",
+  "scraperVersion": "0.1.0",
+  "notes": "Fixture Activity Archive for MVP unlock (Viewer / Coach). Not a live Strava scrape. Re-run with --url for live public meta; Strava often login-walls activity feeds for anonymous browsers."
 }
