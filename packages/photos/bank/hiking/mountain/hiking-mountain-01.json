@@ -1,0 +1,13 @@
+{
+  "id": "hiking-mountain-01",
+  "sport": "hiking",
+  "terrain": "mountain",
+  "filename": "hiking-mountain-01.png",
+  "width": 1280,
+  "height": 720,
+  "color": "#7A6A4F",
+  "license": "generated-placeholder",
+  "attribution": "Programmatic solid-color placeholder — Fake Athlete photo bank",
+  "source": "solid-placeholder",
+  "description": "Solid placeholder — hiking / mountain earth tones"
+}

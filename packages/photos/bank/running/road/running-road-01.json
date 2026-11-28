@@ -1,0 +1,13 @@
+{
+  "id": "running-road-01",
+  "sport": "running",
+  "terrain": "road",
+  "filename": "running-road-01.png",
+  "width": 1280,
+  "height": 720,
+  "color": "#5C5C5C",
+  "license": "generated-placeholder",
+  "attribution": "Programmatic solid-color placeholder — Fake Athlete photo bank",
+  "source": "solid-placeholder",
+  "description": "Solid placeholder — running / asphalt tones"
+}

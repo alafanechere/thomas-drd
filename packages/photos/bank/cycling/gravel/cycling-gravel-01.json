@@ -1,0 +1,13 @@
+{
+  "id": "cycling-gravel-01",
+  "sport": "cycling",
+  "terrain": "gravel",
+  "filename": "cycling-gravel-01.png",
+  "width": 1280,
+  "height": 720,
+  "color": "#8A7B6A",
+  "license": "generated-placeholder",
+  "attribution": "Programmatic solid-color placeholder — Fake Athlete photo bank",
+  "source": "solid-placeholder",
+  "description": "Solid placeholder — cycling / gravel tones"
+}
