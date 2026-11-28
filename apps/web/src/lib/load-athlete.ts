@@ -80,15 +80,17 @@ async function pathExists(filePath: string): Promise<boolean> {
 }
 
 export function listAthletes(workspaceRoot = getSharedStateRoot()): string[] {
-  return listAthleteIds(workspaceRoot);
+  // Local Viewer includes reserved sample ids such as `_example` (scrape fixture).
+  return listAthleteIds(workspaceRoot, { includeReserved: true });
 }
 
 export async function resolveDefaultAthleteId(
   preferred?: string | null,
 ): Promise<string | null> {
-  const root = getSharedStateRoot();
-  const ids = listAthleteIds(root);
+  const ids = listAthletes();
   if (preferred && ids.includes(preferred)) return preferred;
+  // Prefer the scrape fixture athlete when present.
+  if (ids.includes("_example")) return "_example";
   return ids[0] ?? null;
 }
 
@@ -104,7 +106,8 @@ async function loadTimeline(
   const items: Array<TimelineActivityMeta & { id: string }> = [];
 
   for (const dir of dirs) {
-    if (!dir.isDirectory() || dir.name.startsWith("_") || dir.name.startsWith(".")) {
+    // Include sample timeline folders such as `_sample-activity`; skip only dot-dirs.
+    if (!dir.isDirectory() || dir.name.startsWith(".")) {
       continue;
     }
     const metaPath = resolveInWorkspace(

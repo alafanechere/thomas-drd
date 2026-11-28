@@ -29,7 +29,7 @@ pnpm --filter @thomas-drd/shared-state build
 pnpm dev
 ```
 
-Opens the Local Viewer on [http://localhost:3000](http://localhost:3000) with bundled sample athlete data (`apps/web/sample-shared-state`). Override with `SHARED_STATE_PATH=/path/to/shared-state-repo`. See [apps/web/README.md](apps/web/README.md).
+Opens the Local Viewer on [http://localhost:3000](http://localhost:3000). By default it reads `packages/shared-state` (athlete `_example` scrape fixture). Override with `SHARED_STATE_PATH=/path/to/shared-state-repo`. See [apps/web/README.md](apps/web/README.md).
 
 ## Shared State binaries
 
