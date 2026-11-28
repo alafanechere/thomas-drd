@@ -28,22 +28,18 @@ athletes/<athlete-id>/timeline/activities/<activity-id>/
     trail-mountain-01.png
 ```
 
-`meta.json` photo refs (written by the helper):
+`meta.json` photo refs (written by the helper; aligns with `@thomas-drd/shared-state` `TimelineActivityMeta.photoRefs`):
 
 ```json
 {
-  "photos": [
-    {
-      "id": "trail-mountain-01",
-      "path": "photos/trail-mountain-01.png",
-      "sport": "trail",
-      "terrain": "mountain",
-      "source": "solid-placeholder",
-      "license": "generated-placeholder"
-    }
-  ]
+  "sport": "trail",
+  "start": "2026-04-12T07:00:00Z",
+  "title": "Long trail",
+  "photoRefs": ["photos/trail-mountain-01.png"]
 }
 ```
+
+Rich bank metadata (sport, terrain, license) stays in `bank/catalog.json` / sidecars — not duplicated into activity meta.
 
 ### Binaries (LFS / sibling)
 

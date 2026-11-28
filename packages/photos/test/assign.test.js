@@ -94,9 +94,8 @@ describe("assignPhotosToActivity", () => {
     const meta = JSON.parse(readFileSync(join(activityDir, "meta.json"), "utf8"));
     assert.equal(meta.sport, "hiking");
     assert.equal(meta.title, "Coast loop");
-    assert.equal(meta.photos.length, 1);
-    assert.equal(meta.photos[0].id, result.photos[0].id);
-    assert.match(meta.photos[0].path, /^photos\//);
+    assert.deepEqual(meta.photoRefs, [result.photos[0].path]);
+    assert.match(meta.photoRefs[0], /^photos\//);
   });
 
   it("falls back to sport-only when terrain missing", () => {

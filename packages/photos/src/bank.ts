@@ -100,7 +100,10 @@ export function seededShuffle<T>(items: T[], seed: string | number): T[] {
   };
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(next() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
+    const a = out[i]!;
+    const b = out[j]!;
+    out[i] = b;
+    out[j] = a;
   }
   return out;
 }

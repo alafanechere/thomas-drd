@@ -17,8 +17,10 @@ import type {
 } from "./types.js";
 import { isMvpSport } from "./bank.js";
 
+/** Matches `@thomas-drd/shared-state` `TimelineActivityMeta` (index signature kept loose). */
 interface ActivityMeta {
-  photos?: AssignedPhoto[];
+  /** Paths relative to the activity folder, e.g. `photos/<file>.png`. */
+  photoRefs?: string[];
   [key: string]: unknown;
 }
 
@@ -88,7 +90,8 @@ export function assignPhotosToActivity(
   let metaUpdated = false;
   if (updateMeta) {
     const meta = readMeta(metaPath);
-    meta.photos = assigned;
+    // Shared State contract: `photoRefs` (see TimelineActivityMeta).
+    meta.photoRefs = assigned.map((p) => p.path);
     writeFileSync(metaPath, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
     metaUpdated = true;
   }
