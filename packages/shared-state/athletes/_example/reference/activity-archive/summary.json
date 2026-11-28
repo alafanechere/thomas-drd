@@ -1,6 +1,51 @@
 {
-  "activityCount": 0,
-  "volumeBySport": {},
-  "frequencyPerWeek": 0,
-  "avgPaceBySport": {}
+  "activityCount": 12,
+  "volumeBySport": {
+    "running": {
+      "distanceM": 33700,
+      "durationS": 10020,
+      "elevationGainM": 155,
+      "count": 4
+    },
+    "trail": {
+      "distanceM": 72500,
+      "durationS": 33000,
+      "elevationGainM": 4170,
+      "count": 3
+    },
+    "cycling": {
+      "distanceM": 197000,
+      "durationS": 27000,
+      "elevationGainM": 2300,
+      "count": 3
+    },
+    "hiking": {
+      "distanceM": 25200,
+      "durationS": 28800,
+      "elevationGainM": 1750,
+      "count": 2
+    }
+  },
+  "frequencyPerWeek": 1.75,
+  "avgPaceBySport": {
+    "running": 301,
+    "trail": 454,
+    "hiking": 1143
+  },
+  "dateRange": {
+    "from": "2025-09-02",
+    "to": "2025-10-19"
+  },
+  "mvpSportsPresent": [
+    "trail",
+    "running",
+    "hiking",
+    "cycling"
+  ],
+  "zones": [
+    "Bugey",
+    "Chartreuse",
+    "Lyon",
+    "Vercors"
+  ]
 }

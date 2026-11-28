@@ -1,1 +1,170 @@
-[]
+[
+  {
+    "id": "fixture-run-001",
+    "sport": "running",
+    "date": "2025-09-02",
+    "title": "Easy park loop",
+    "distanceM": 8200,
+    "durationS": 2460,
+    "elevationGainM": 45,
+    "paceSecPerKm": 300,
+    "geoZone": "Lyon",
+    "routeHints": [
+      "Parc de la Tête d'Or"
+    ]
+  },
+  {
+    "id": "fixture-run-002",
+    "sport": "running",
+    "date": "2025-09-05",
+    "title": "Tempo along the river",
+    "distanceM": 10400,
+    "durationS": 2880,
+    "elevationGainM": 60,
+    "paceSecPerKm": 277,
+    "geoZone": "Lyon",
+    "routeHints": [
+      "Quai du Rhône"
+    ]
+  },
+  {
+    "id": "fixture-trail-001",
+    "sport": "trail",
+    "date": "2025-09-07",
+    "title": "Sunday hills",
+    "distanceM": 18500,
+    "durationS": 7800,
+    "elevationGainM": 920,
+    "paceSecPerKm": 422,
+    "geoZone": "Vercors",
+    "routeHints": [
+      "Col de la Machine approach"
+    ]
+  },
+  {
+    "id": "fixture-cycle-001",
+    "sport": "cycling",
+    "date": "2025-09-10",
+    "title": "Gravel mixte",
+    "distanceM": 62000,
+    "durationS": 9000,
+    "elevationGainM": 780,
+    "speedMps": 6.89,
+    "geoZone": "Bugey",
+    "routeHints": [
+      "Via Rhôna spur"
+    ]
+  },
+  {
+    "id": "fixture-hike-001",
+    "sport": "hiking",
+    "date": "2025-09-14",
+    "title": "Ridge walk",
+    "distanceM": 14200,
+    "durationS": 16200,
+    "elevationGainM": 1100,
+    "paceSecPerKm": 1141,
+    "geoZone": "Chartreuse",
+    "routeHints": [
+      "Dent de Crolles trailhead"
+    ]
+  },
+  {
+    "id": "fixture-run-003",
+    "sport": "running",
+    "date": "2025-09-17",
+    "title": "Recovery jog",
+    "distanceM": 6100,
+    "durationS": 1980,
+    "elevationGainM": 20,
+    "paceSecPerKm": 325,
+    "geoZone": "Lyon",
+    "routeHints": [
+      "Croix-Rousse plateau"
+    ]
+  },
+  {
+    "id": "fixture-trail-002",
+    "sport": "trail",
+    "date": "2025-09-21",
+    "title": "Long trail weekend",
+    "distanceM": 32000,
+    "durationS": 14400,
+    "elevationGainM": 1850,
+    "paceSecPerKm": 450,
+    "geoZone": "Vercors",
+    "routeHints": [
+      "Grande Traversée segment"
+    ]
+  },
+  {
+    "id": "fixture-cycle-002",
+    "sport": "cycling",
+    "date": "2025-09-24",
+    "title": "Road endurance",
+    "distanceM": 95000,
+    "durationS": 12600,
+    "elevationGainM": 1200,
+    "speedMps": 7.54,
+    "geoZone": "Bugey",
+    "routeHints": [
+      "Col du Grand Colombier approach"
+    ]
+  },
+  {
+    "id": "fixture-run-004",
+    "sport": "running",
+    "date": "2025-09-28",
+    "title": "Intervals",
+    "distanceM": 9000,
+    "durationS": 2700,
+    "elevationGainM": 30,
+    "paceSecPerKm": 300,
+    "geoZone": "Lyon",
+    "routeHints": [
+      "Stade de Gerland track"
+    ]
+  },
+  {
+    "id": "fixture-hike-002",
+    "sport": "hiking",
+    "date": "2025-10-05",
+    "title": "Forest hike",
+    "distanceM": 11000,
+    "durationS": 12600,
+    "elevationGainM": 650,
+    "paceSecPerKm": 1145,
+    "geoZone": "Chartreuse",
+    "routeHints": [
+      "Charmant Som"
+    ]
+  },
+  {
+    "id": "fixture-trail-003",
+    "sport": "trail",
+    "date": "2025-10-12",
+    "title": "Alpine outing",
+    "distanceM": 22000,
+    "durationS": 10800,
+    "elevationGainM": 1400,
+    "paceSecPerKm": 491,
+    "geoZone": "Vercors",
+    "routeHints": [
+      "Pas de l'Aiguille"
+    ]
+  },
+  {
+    "id": "fixture-cycle-003",
+    "sport": "cycling",
+    "date": "2025-10-19",
+    "title": "Easy spin",
+    "distanceM": 40000,
+    "durationS": 5400,
+    "elevationGainM": 320,
+    "speedMps": 7.41,
+    "geoZone": "Lyon",
+    "routeHints": [
+      "Voie verte"
+    ]
+  }
+]
