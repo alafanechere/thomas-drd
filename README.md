@@ -8,7 +8,7 @@ App code lives here. Athlete data lives in a separate **Shared State** git repo 
 
 | Path | Package | Role |
 |------|---------|------|
-| [apps/web](apps/web) | `@thomas-drd/web` | Local Viewer (Next.js) — stub |
+| [apps/web](apps/web) | `@thomas-drd/web` | Local Viewer (Next.js) — Feed, Detail, Profile, Goals/Plan + FR/EN |
 | [packages/shared-state](packages/shared-state) | `@thomas-drd/shared-state` | Athlete Workspace schema, path helpers, sample `athletes/_example/`, LFS/binaries convention |
 | [packages/photos](packages/photos) | `@thomas-drd/photos` | Local Activity Photo bank (sport×terrain) + assignment into activity `photos/` / `photoRefs` |
 
@@ -28,6 +28,8 @@ pnpm install
 pnpm --filter @thomas-drd/shared-state build
 pnpm dev
 ```
+
+Opens the Local Viewer on [http://localhost:3000](http://localhost:3000). By default it reads `packages/shared-state` (athlete `_example` scrape fixture). Override with `SHARED_STATE_PATH=/path/to/shared-state-repo`. See [apps/web/README.md](apps/web/README.md).
 
 ## Shared State binaries
 

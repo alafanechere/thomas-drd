@@ -1,0 +1,9 @@
+{
+  "sport": "running",
+  "start": "2026-03-10T07:15:00+01:00",
+  "title": "Recovery jog",
+  "distanceM": 8000,
+  "durationS": 2700,
+  "elevationGainM": 80,
+  "photoRefs": ["run-1.svg"]
+}

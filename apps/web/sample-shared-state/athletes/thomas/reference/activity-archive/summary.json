@@ -1,0 +1,15 @@
+{
+  "activityCount": 4,
+  "volumeBySport": {
+    "trail": { "distanceM": 22400, "durationS": 10800 },
+    "running": { "distanceM": 10200, "durationS": 3180 },
+    "hiking": { "distanceM": 14800, "durationS": 16200 },
+    "cycling": { "distanceM": 38500, "durationS": 5400 }
+  },
+  "frequencyPerWeek": 3.5,
+  "avgPaceBySport": {
+    "trail": 482,
+    "running": 312,
+    "hiking": 1094
+  }
+}

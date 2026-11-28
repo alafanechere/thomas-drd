@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" role="img" aria-label="Athlete">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1f4d3a"/><stop offset="1" stop-color="#3d7a5f"/></linearGradient></defs>
+  <rect width="240" height="240" fill="url(#g)"/>
+  <circle cx="120" cy="92" r="42" fill="#e8f0ea"/>
+  <path d="M40 220c18-48 54-72 80-72s62 24 80 72" fill="#e8f0ea"/>
+</svg>

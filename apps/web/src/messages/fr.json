@@ -1,0 +1,89 @@
+{
+  "appName": "Fake Athlete",
+  "tagline": "Local Viewer",
+  "nav": {
+    "feed": "Fil",
+    "profile": "Profil",
+    "goals": "Objectifs / Plan"
+  },
+  "locale": {
+    "label": "Langue",
+    "en": "English",
+    "fr": "Français"
+  },
+  "feed": {
+    "title": "Fil d’activités",
+    "subtitle": "Archive et Synthetic Timeline de ce Fake Athlete.",
+    "filterAll": "Tous les sports",
+    "empty": "Aucune activité pour ce filtre.",
+    "waitingCoach": "Synthetic Timeline pas encore générée — en attente du Coach Agent.",
+    "locked": "Le Local Viewer se déverrouille dès que l’Activity Archive est présent sous reference/activity-archive/.",
+    "sourceArchive": "Activity Archive",
+    "sourceTimeline": "Synthetic Timeline",
+    "noAthletes": "Aucun athlète trouvé dans le chemin Shared State."
+  },
+  "detail": {
+    "title": "Activité",
+    "back": "Retour au fil",
+    "mapPlaceholder": "Carte (placeholder) — le lecteur FIT arrivera plus tard. Le FIT Artifact reste la source de vérité.",
+    "statsPlaceholder": "Courbes / stats (placeholder) — dérivées du FIT Artifact.",
+    "fitMissing": "Pas encore de FIT Artifact sur disque pour cette activité.",
+    "fitReady": "FIT Artifact disponible",
+    "downloadFit": "Télécharger le FIT",
+    "photos": "Activity Photos",
+    "noPhotos": "Aucune photo attachée.",
+    "metadata": "Métadonnées",
+    "sport": "Sport",
+    "start": "Début",
+    "distance": "Distance",
+    "duration": "Durée",
+    "elevation": "Dénivelé",
+    "source": "Source",
+    "zone": "Zone",
+    "lifeEvent": "Life Event"
+  },
+  "profile": {
+    "title": "Profil",
+    "subtitle": "Athlete Identity et stats dérivées.",
+    "bio": "Bio",
+    "location": "Lieu",
+    "sports": "Sports",
+    "stats": "Stats dérivées",
+    "totalActivities": "Activités (archive)",
+    "totalDistance": "Distance totale",
+    "totalElevation": "Dénivelé total",
+    "avgWeekly": "Distance hebdo. moy.",
+    "timelineCount": "Activités Synthetic Timeline",
+    "noIdentity": "Pas encore d’Athlete Identity (identity.json).",
+    "noStats": "Pas encore de résumé d’archive."
+  },
+  "goals": {
+    "title": "Objectifs / Plan",
+    "subtitle": "Goal courant, Present Cursor, plan Coach et Life Events.",
+    "goal": "Goal",
+    "noGoal": "Pas de Goal courant (goals/current.md).",
+    "presentCursor": "Present Cursor",
+    "presentHint": "Date « aujourd’hui » éditable pour ce Fake Athlete. Les activités avant cette date sont conservées lors d’un changement de Goal.",
+    "saveCursor": "Enregistrer le Present Cursor",
+    "saved": "Present Cursor enregistré.",
+    "invalidDate": "Utilisez AAAA-MM-JJ.",
+    "plan": "Plan Coach",
+    "noPlan": "Pas encore de plan — en attente du Coach Agent (coach/plan.md).",
+    "notes": "Notes Coach",
+    "lifeEvents": "Life Events",
+    "noLifeEvents": "Aucun Life Event enregistré.",
+    "from": "Du",
+    "to": "au"
+  },
+  "sports": {
+    "trail": "Trail",
+    "running": "Course",
+    "hiking": "Randonnée",
+    "cycling": "Vélo"
+  },
+  "common": {
+    "athlete": "Athlète",
+    "sharedState": "Shared State",
+    "localOnly": "Viewer local privé — rien n’est uploadé vers Strava ou Garmin."
+  }
+}

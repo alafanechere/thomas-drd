@@ -1,0 +1,46 @@
+[
+  {
+    "id": "archive-001",
+    "sport": "trail",
+    "date": "2025-11-02",
+    "distanceM": 22400,
+    "durationS": 10800,
+    "elevationGainM": 1450,
+    "paceSecPerKm": 482,
+    "geoZone": "Alps",
+    "title": "Aiguilles Rouges ridge"
+  },
+  {
+    "id": "archive-002",
+    "sport": "running",
+    "date": "2025-11-05",
+    "distanceM": 10200,
+    "durationS": 3180,
+    "elevationGainM": 120,
+    "paceSecPerKm": 312,
+    "geoZone": "Chamonix",
+    "title": "Easy valley loop"
+  },
+  {
+    "id": "archive-003",
+    "sport": "hiking",
+    "date": "2025-11-10",
+    "distanceM": 14800,
+    "durationS": 16200,
+    "elevationGainM": 980,
+    "paceSecPerKm": 1094,
+    "geoZone": "Alps",
+    "title": "Lac Blanc hike"
+  },
+  {
+    "id": "archive-004",
+    "sport": "cycling",
+    "date": "2025-11-12",
+    "distanceM": 38500,
+    "durationS": 5400,
+    "elevationGainM": 310,
+    "speedMps": 7.13,
+    "geoZone": "Prealps",
+    "title": "Arve valley spin"
+  }
+]
