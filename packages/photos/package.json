@@ -1,0 +1,33 @@
+{
+  "name": "@thomas-drd/photos",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local Activity Photo bank (stock/placeholder by sport/terrain) and assignment helper for Fake Athlete timeline folders. No AI generation.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "bank",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "pnpm run build && node --test test/*.test.js",
+    "generate-placeholders": "node scripts/generate-placeholders.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.1",
+    "typescript": "^5.9.3"
+  }
+}

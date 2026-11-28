@@ -1,0 +1,13 @@
+{
+  "id": "hiking-coastal-01",
+  "sport": "hiking",
+  "terrain": "coastal",
+  "filename": "hiking-coastal-01.png",
+  "width": 1280,
+  "height": 720,
+  "color": "#3E6B7A",
+  "license": "generated-placeholder",
+  "attribution": "Programmatic solid-color placeholder — Fake Athlete photo bank",
+  "source": "solid-placeholder",
+  "description": "Solid placeholder — hiking / coastal blue-gray tones"
+}

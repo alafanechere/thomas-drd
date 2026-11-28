@@ -10,6 +10,7 @@ App code lives here. Athlete data lives in a separate **Shared State** git repo 
 |------|---------|------|
 | [apps/web](apps/web) | `@thomas-drd/web` | Local Viewer (Next.js) — stub |
 | [packages/shared-state](packages/shared-state) | `@thomas-drd/shared-state` | Athlete Workspace schema, path helpers, sample `athletes/_example/`, LFS/binaries convention |
+| [packages/photos](packages/photos) | `@thomas-drd/photos` | Local Activity Photo bank (sport×terrain) + assignment into activity `photos/` / `photoRefs` |
 
 ## Docs
 

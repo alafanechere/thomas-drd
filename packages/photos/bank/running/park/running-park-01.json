@@ -1,0 +1,13 @@
+{
+  "id": "running-park-01",
+  "sport": "running",
+  "terrain": "park",
+  "filename": "running-park-01.png",
+  "width": 1280,
+  "height": 720,
+  "color": "#5A7D4E",
+  "license": "generated-placeholder",
+  "attribution": "Programmatic solid-color placeholder — Fake Athlete photo bank",
+  "source": "solid-placeholder",
+  "description": "Solid placeholder — running / park green tones"
+}
