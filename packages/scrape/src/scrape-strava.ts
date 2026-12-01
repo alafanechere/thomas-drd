@@ -1,4 +1,4 @@
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 import { buildSummary } from "./summary.js";
 import { normalizeSport, mvpSportsIn } from "./sports.js";
 import { parseActivityIdFromUrl, parseAthleteIdFromUrl } from "./urls.js";
@@ -18,6 +18,10 @@ interface StravaActivityPayload {
   startLocal?: string;
   activityKind?: { sportType?: string };
   athlete?: { firstName?: string; lastName?: string };
+  distance?: number;
+  elevGain?: number;
+  movingTime?: number;
+  elapsedTime?: number;
 }
 
 async function dismissOverlays(page: Page): Promise<void> {
@@ -67,6 +71,17 @@ function activityFromPublicPayload(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
 
   const sport = normalizeSport(payload.activityKind?.sportType);
+  const durationS =
+    typeof payload.movingTime === "number"
+      ? payload.movingTime
+      : typeof payload.elapsedTime === "number"
+        ? payload.elapsedTime
+        : undefined;
+  const distanceM = typeof payload.distance === "number" ? payload.distance : undefined;
+  const elevationGainM = typeof payload.elevGain === "number" ? payload.elevGain : undefined;
+  const paceSecPerKm =
+    distanceM && durationS && distanceM > 0 ? Math.round(durationS / (distanceM / 1000)) : undefined;
+
   const activity: ArchiveActivity = {
     id: `strava-${id}`,
     sport,
@@ -74,7 +89,10 @@ function activityFromPublicPayload(
     title: payload.name,
     sourceUrl,
   };
-  // Public anonymous activity cards often omit distance/duration/elevation.
+  if (distanceM !== undefined) activity.distanceM = distanceM;
+  if (durationS !== undefined) activity.durationS = durationS;
+  if (elevationGainM !== undefined) activity.elevationGainM = elevationGainM;
+  if (paceSecPerKm !== undefined) activity.paceSecPerKm = paceSecPerKm;
   return activity;
 }
 
@@ -85,15 +103,23 @@ async function scrapeAthleteMeta(
   athleteId: string | null;
   athlete: StravaAthletePayload | null;
   activityHrefs: string[];
+  isLoggedIn: boolean;
 }> {
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 });
   await page.waitForTimeout(800);
   await dismissOverlays(page);
 
+  // Logged-in feeds often lazy-load; nudge a couple of scrolls.
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.wheel(0, 2200);
+    await page.waitForTimeout(500);
+  }
+
   const pageProps = await readNextPageProps(page);
   const athlete = (pageProps?.athlete as StravaAthletePayload | undefined) ?? null;
   const athleteId =
     (athlete?.id ? String(athlete.id) : null) ?? parseAthleteIdFromUrl(url);
+  const isLoggedIn = pageProps?.isLoggedIn === true || Boolean(pageProps?.currentAthlete);
 
   const activityHrefs = await page
     .$$eval('a[href*="/activities/"]', (anchors) =>
@@ -101,7 +127,7 @@ async function scrapeAthleteMeta(
     )
     .catch(() => [] as string[]);
 
-  return { athleteId, athlete, activityHrefs };
+  return { athleteId, athlete, activityHrefs, isLoggedIn };
 }
 
 async function scrapePublicActivity(page: Page, url: string): Promise<ArchiveActivity | null> {
@@ -120,29 +146,54 @@ export interface LiveScrapeOptions {
   activityUrls?: string[];
   headless?: boolean;
   browser?: Browser;
+  /** Absolute path to Playwright storageState JSON (logged-in Strava session). */
+  storageStatePath?: string;
+}
+
+async function openContext(options: LiveScrapeOptions): Promise<{
+  context: BrowserContext;
+  browser: Browser | null;
+  own: boolean;
+}> {
+  if (options.browser) {
+    const context = await options.browser.newContext({
+      storageState: options.storageStatePath,
+      locale: "en-US",
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    });
+    return { context, browser: options.browser, own: false };
+  }
+
+  const browser = await chromium.launch({
+    headless: options.headless !== false,
+    channel: process.platform === "darwin" ? "chrome" : undefined,
+  });
+  const context = await browser.newContext({
+    storageState: options.storageStatePath,
+    locale: "en-US",
+    userAgent:
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  });
+  return { context, browser, own: true };
 }
 
 /**
- * Scrape a public Strava Reference Profile with Playwright (no posting credentials).
+ * Scrape a Strava Reference Profile with Playwright (no posting credentials).
  *
- * Note: Strava often login-walls the athlete activity feed for anonymous browsers.
- * This still extracts public profile meta from `__NEXT_DATA__` and any public
- * activity pages that remain readable. Prefer `--fixture` for a full MVP seed.
+ * Anonymous mode often hits a login wall on activity feeds. Pass `storageStatePath`
+ * from a prior `--login` to reuse a local session (cookies stay off-repo).
  */
 export async function scrapeStravaPublic(options: LiveScrapeOptions): Promise<ScrapeResult> {
-  const ownBrowser = !options.browser;
-  const browser =
-    options.browser ??
-    (await chromium.launch({ headless: options.headless !== false }));
+  const { context, browser, own } = await openContext(options);
 
   try {
-    const page = await browser.newPage({
-      userAgent:
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-      locale: "en-US",
-    });
+    const page = await context.newPage();
 
-    const { athleteId, athlete, activityHrefs } = await scrapeAthleteMeta(page, options.profileUrl);
+    const { athleteId, athlete, activityHrefs, isLoggedIn } = await scrapeAthleteMeta(
+      page,
+      options.profileUrl,
+    );
 
     const activityUrls = [
       ...new Set([...(options.activityUrls ?? []), ...activityHrefs]),
@@ -166,10 +217,27 @@ export async function scrapeStravaPublic(options: LiveScrapeOptions): Promise<Sc
     const uniqueZones = [...new Set(zones)].sort();
     const sportsDetected = mvpSportsIn(activities.map((a) => a.sport));
 
-    const notes =
-      activities.length === 0
-        ? "Public athlete page reachable, but no activity rows were visible anonymously (common Strava login wall). Pass --activity-url for public activities, or use --fixture for an MVP seed archive."
-        : "Live public scrape. Distance/duration/elevation may be absent on anonymous activity cards.";
+    const usedSession = Boolean(options.storageStatePath);
+    let notes: string;
+    if (activities.length === 0) {
+      notes = usedSession
+        ? isLoggedIn
+          ? "Logged-in session used, but no activity rows were found on the profile. Check visibility / friendship, or pass --activity-url."
+          : "storageState was provided but Strava did not report a logged-in session (expired?). Re-run with --login."
+        : "Public athlete page reachable, but no activity rows were visible anonymously (common Strava login wall). Use --login + storageState, pass --activity-url, or --fixture for an MVP seed archive.";
+    } else if (usedSession && isLoggedIn) {
+      notes = "Live scrape with saved Strava storageState (local session).";
+    } else {
+      notes =
+        "Live public scrape. Distance/duration/elevation may be absent on anonymous activity cards.";
+    }
+
+    const scrapeMode: ProfileMeta["scrapeMode"] =
+      usedSession && isLoggedIn
+        ? "live+session"
+        : activityUrls.length > 0
+          ? "live+activities"
+          : "live";
 
     const profileMeta: ProfileMeta = {
       url: options.profileUrl,
@@ -178,9 +246,11 @@ export async function scrapeStravaPublic(options: LiveScrapeOptions): Promise<Sc
       zones: uniqueZones,
       sourceAthleteId: athleteId ?? undefined,
       sourceDisplayName: athlete ? displayName(athlete) : undefined,
-      scrapeMode: activityUrls.length > 0 ? "live+activities" : "live",
+      scrapeMode,
       scraperVersion: SCRAPER_VERSION,
       notes,
+      sessionUsed: usedSession,
+      sessionLoggedIn: isLoggedIn,
     };
 
     return {
@@ -189,6 +259,7 @@ export async function scrapeStravaPublic(options: LiveScrapeOptions): Promise<Sc
       summary: buildSummary(activities),
     };
   } finally {
-    if (ownBrowser) await browser.close();
+    await context.close().catch(() => undefined);
+    if (own && browser) await browser.close().catch(() => undefined);
   }
 }

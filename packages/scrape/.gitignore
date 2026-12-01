@@ -4,3 +4,6 @@ dist/
 playwright-report/
 test-results/
 .athlete-tmp/
+# Never commit Playwright Strava sessions (use ~/.config/thomas-drd/ instead)
+*storage-state*.json
+*.storage-state.json

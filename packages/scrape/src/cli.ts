@@ -3,38 +3,59 @@ import { resolve } from "node:path";
 import { assertStravaAthleteUrl, parseAthleteIdFromUrl } from "./urls.js";
 import { buildFixtureResult } from "./fixture.js";
 import { scrapeStravaPublic } from "./scrape-strava.js";
+import {
+  ENV_STORAGE_STATE,
+  defaultStorageStatePath,
+  loginAndSaveStorageState,
+  resolveStorageStatePath,
+  storageStateExists,
+} from "./session.js";
 import { writeReferenceArchive } from "./write.js";
 import { SCRAPER_VERSION } from "./version.js";
 
 function usage(code = 1): never {
   console.error(`thomas-scrape v${SCRAPER_VERSION}
 
-Scrape a public Strava Reference Profile into Shared State reference/ files only
+Scrape a Strava Reference Profile into Shared State reference/ files only
 (profile-meta.json + activity-archive/). Never writes identity / timeline / coach.
 
 Usage:
+  thomas-scrape --login [--storage-state <path>]
   thomas-scrape --url <strava-athlete-url> --athlete-dir <athletes/<id>>
   thomas-scrape --fixture --athlete-dir <athletes/<id>> [--url <url>]
   thomas-scrape --url <url> --workspace <shared-state-root> --athlete-id <id>
 
 Options:
-  --url <url>              Public Strava athlete URL (required unless --fixture)
+  --url <url>              Strava athlete URL (required unless --fixture / --login-only)
   --athlete-dir <path>     Athlete folder (…/athletes/<id>) containing reference/
   --workspace <path>       Shared State workspace root (use with --athlete-id)
   --athlete-id <id>        Athlete id under workspace/athletes/ (default: _example)
-  --activity-url <url>     Extra public activity URL to include (repeatable)
+  --activity-url <url>     Extra activity URL to include (repeatable)
   --fixture                Write deterministic MVP seed archive (recommended for unlock)
-  --headed                 Run Playwright headed (debug)
+  --login                  Headed Chrome: log into Strava once, save storageState off-repo
+  --storage-state <path>   Playwright storageState JSON (default: env ${ENV_STORAGE_STATE}
+                           or ${defaultStorageStatePath()})
+  --headed                 Run Playwright headed (debug; login always headed)
   --help                   Show this help
 
+Session (private profiles):
+  1) thomas-scrape --login
+     → Chrome opens; log into Strava in that window (never paste password in chat).
+     → Press Enter in the terminal; cookies saved off-repo (not committed).
+  2) thomas-scrape --url https://www.strava.com/athletes/<id> \\
+       --workspace ../shared-state --athlete-id <id>
+     → Reuses storageState automatically when the file exists.
+
+Environment:
+  ${ENV_STORAGE_STATE}   Override storageState path (never put cookie values here)
+
 Examples:
-  # Populate the sample athlete (MVP unlock)
   pnpm --filter @thomas-drd/scrape exec thomas-scrape --fixture \\
     --athlete-dir ../shared-state/athletes/_example
 
-  # Live public meta (activity feed often login-walled anonymously)
-  thomas-scrape --url https://www.strava.com/athletes/2675309 \\
-    --workspace ../shared-state --athlete-id _example
+  thomas-scrape --login
+  thomas-scrape --url https://www.strava.com/athletes/63462279 \\
+    --workspace ../shared-state --athlete-id thomas-drd
 `);
   process.exit(code);
 }
@@ -88,10 +109,33 @@ async function main(): Promise<void> {
   }
 
   const fixture = hasFlag(argv, "--fixture");
+  const doLogin = hasFlag(argv, "--login");
   const urlFlag = flagValue(argv, "--url");
-  const athleteDir = resolveAthleteDir(argv);
   const activityUrls = flagAll(argv, "--activity-url");
   const headed = hasFlag(argv, "--headed");
+  const storageStatePath = resolveStorageStatePath(flagValue(argv, "--storage-state"));
+
+  if (doLogin) {
+    await loginAndSaveStorageState({ storageStatePath });
+    // Login-only when no athlete target / url was requested.
+    const wantsScrape = Boolean(urlFlag) || hasFlag(argv, "--athlete-dir") || hasFlag(argv, "--workspace");
+    if (!wantsScrape && !fixture) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            login: true,
+            storageStatePath,
+          },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+  }
+
+  const athleteDir = resolveAthleteDir(argv);
 
   const url =
     urlFlag ??
@@ -108,12 +152,20 @@ async function main(): Promise<void> {
     sourceAthleteId = parseAthleteIdFromUrl(url) ?? "0";
   }
 
+  const hasSession = !fixture && (await storageStateExists(storageStatePath));
+  if (!fixture && !hasSession && !doLogin) {
+    console.error(
+      `No storageState at ${storageStatePath}. Anonymous scrape may miss private feeds. Run with --login first, or set ${ENV_STORAGE_STATE}.`,
+    );
+  }
+
   const result = fixture
     ? await buildFixtureResult({ url, sourceAthleteId })
     : await scrapeStravaPublic({
         profileUrl: url,
         activityUrls,
-        headless: !headed,
+        headless: !headed && !doLogin,
+        storageStatePath: hasSession || doLogin ? storageStatePath : undefined,
       });
 
   const paths = await writeReferenceArchive({ athleteDir, result });
@@ -127,6 +179,7 @@ async function main(): Promise<void> {
         activityCount: result.activities.length,
         sportsDetected: result.profileMeta.sportsDetected,
         zones: result.profileMeta.zones,
+        storageStatePath: hasSession || doLogin ? storageStatePath : undefined,
         wrote: paths,
       },
       null,
