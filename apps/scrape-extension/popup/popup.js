@@ -114,7 +114,7 @@ scrapeBtn.addEventListener("click", async () => {
   await chrome.storage.local.set({ [ATHLETE_ID_KEY]: athleteId });
 
   const maxActivities = Math.min(
-    200,
+    2000,
     Math.max(1, Number(maxActivitiesInput.value) || 80),
   );
 

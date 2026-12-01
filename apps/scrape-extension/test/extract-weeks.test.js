@@ -77,7 +77,7 @@ test("parseActivitiesFromIntervalBody reads JSON models and HTML activity hrefs"
 test("MVP caps are documented constants", () => {
   const ex = loadExtract();
   assert.equal(ex.MAX_ACTIVITIES, 80);
-  assert.equal(ex.HARD_MAX_ACTIVITIES, 200);
+  assert.equal(ex.HARD_MAX_ACTIVITIES, 2000);
   assert.equal(ex.MAX_WEEK_INTERVALS, 52);
   assert.match(ex.SCRAPER_VERSION, /^0\.2/);
 });

@@ -51,7 +51,7 @@ starting at the current ISO week and stepping **backward** (`202601` → `202553
 
 | Cap | Default | Notes |
 |-----|---------|--------|
-| Max activities | **80** (popup editable, hard max **200**) | Zip / archive size bound |
+| Max activities | **80** (popup editable, hard max **2000**) | Zip / archive size bound |
 | Max week pages | **52** (~1 year) | Stops earlier after **4** consecutive empty weeks |
 | DOM scroll rounds | 20 | Supplement only; week walk is primary |
 
