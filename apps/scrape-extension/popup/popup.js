@@ -12,6 +12,9 @@ const statusEl = document.getElementById("status");
 const tabInfo = document.getElementById("tabInfo");
 const dirInfo = document.getElementById("dirInfo");
 
+/** @type {FileSystemDirectoryHandle | null} */
+let cachedSharedStateHandle = null;
+
 function setStatus(text, kind) {
   statusEl.hidden = !text;
   statusEl.textContent = text || "";
@@ -80,25 +83,49 @@ async function downloadZip(athleteId, result) {
   return filename;
 }
 
-async function writeToSharedState(athleteId, result) {
+/**
+ * Resolve a writable Shared State root during the click gesture.
+ * requestPermission / showDirectoryPicker must run here — before scrape awaits.
+ * @returns {Promise<FileSystemDirectoryHandle>}
+ */
+async function ensureWritableSharedStateHandle() {
   const fs = globalThis.ThomasScrapeFs;
   if (!fs.isFsAccessSupported()) {
     throw new Error(
       "File System Access API unavailable. Use “Zip download” instead.",
     );
   }
-  let handle = await fs.loadSharedStateHandle();
+
+  let handle = cachedSharedStateHandle;
   if (!handle) {
-    // First scrape without a saved folder: pick now (user gesture).
-    handle = await fs.pickSharedStateDirectory();
-  } else {
-    const ok = await fs.ensurePermission(handle, "readwrite");
-    if (!ok) {
-      handle = await fs.pickSharedStateDirectory();
-    }
+    handle = await fs.loadSharedStateHandle();
   }
 
+  if (!handle) {
+    // No saved folder: pick now while the click still has user activation.
+    // Prefer the durable picker window so the action popup is not torn down mid-flow.
+    await openPickDirectoryPage();
+    throw new Error(
+      "Choose packages/shared-state in the folder window, then click Scrape again.",
+    );
+  }
+
+  const ok = await fs.ensurePermission(handle, "readwrite");
+  if (!ok) {
+    await openPickDirectoryPage();
+    throw new Error(
+      "Write permission was not granted. Re-choose the Shared State folder, then scrape again.",
+    );
+  }
+
+  cachedSharedStateHandle = handle;
+  return handle;
+}
+
+async function writeToSharedState(handle, athleteId, result) {
+  const fs = globalThis.ThomasScrapeFs;
   const files = buildReferenceFiles(athleteId, result);
+  // Permission was already granted at click start — writeFiles only queries.
   await fs.writeFiles(handle, files);
   return handle.name;
 }
@@ -155,9 +182,11 @@ async function refreshDirInfo() {
   if (!fs?.isFsAccessSupported()) {
     dirInfo.textContent =
       "Shared State folder: FS Access API unavailable — use zip fallback.";
+    cachedSharedStateHandle = null;
     return;
   }
   const handle = await fs.loadSharedStateHandle();
+  cachedSharedStateHandle = handle;
   if (!handle) {
     dirInfo.textContent = `Shared State folder: not set — pick once (${MAC_SHARED_STATE_HINT})`;
     return;
@@ -221,15 +250,21 @@ pickDirBtn.addEventListener("click", async () => {
 
 scrapeBtn.addEventListener("click", async () => {
   const { athleteId, maxActivities } = readForm();
-  await chrome.storage.local.set({ [ATHLETE_ID_KEY]: athleteId });
 
   scrapeBtn.disabled = true;
   zipBtn.disabled = true;
-  setStatus("Scraping… walking week intervals + feed, then writing reference/", null);
 
   try {
+    // User activation is still valid here. requestPermission / picker must run
+    // before scrape awaits (those drop transient activation).
+    setStatus("Checking Shared State folder permission…", null);
+    const handle = await ensureWritableSharedStateHandle();
+
+    await chrome.storage.local.set({ [ATHLETE_ID_KEY]: athleteId });
+
+    setStatus("Scraping… walking week intervals + feed, then writing reference/", null);
     const result = await scrapeCurrentTab(maxActivities);
-    const folderName = await writeToSharedState(athleteId, result);
+    const folderName = await writeToSharedState(handle, athleteId, result);
     await refreshDirInfo();
     setStatus(
       resultSummaryLines(
@@ -243,6 +278,11 @@ scrapeBtn.addEventListener("click", async () => {
     const msg = err instanceof Error ? err.message : String(err);
     if (/abort/i.test(msg)) {
       setStatus("Folder picker cancelled. Pick Shared State or use Zip download.", "err");
+    } else if (/user activation|requestPermission/i.test(msg)) {
+      setStatus(
+        "Folder permission needs a fresh click. Use “Choose Shared State folder…” then Scrape again.",
+        "err",
+      );
     } else {
       setStatus(msg, "err");
     }

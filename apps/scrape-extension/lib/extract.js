@@ -15,7 +15,7 @@
  * Output maps into Shared State reference/ activity-archive schema.
  */
 (function (global) {
-  const SCRAPER_VERSION = "0.4.0-extension";
+  const SCRAPER_VERSION = "0.4.1-extension";
 
   /** Default / hard caps — keep MVP scrapes bounded. */
   const MAX_ACTIVITIES = 80;

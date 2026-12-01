@@ -69,6 +69,17 @@
   }
 
   /**
+   * Query-only. Safe after awaits (no user activation required).
+   * @param {FileSystemDirectoryHandle} handle
+   * @param {"read" | "readwrite"} mode
+   */
+  async function hasPermission(handle, mode = "readwrite") {
+    return (await handle.queryPermission({ mode })) === "granted";
+  }
+
+  /**
+   * May call requestPermission — must run during a user gesture
+   * (click handler), before long awaits that drop transient activation.
    * @param {FileSystemDirectoryHandle} handle
    * @param {"read" | "readwrite"} mode
    */
@@ -151,14 +162,16 @@
   }
 
   /**
+   * Write files. Does NOT call requestPermission (that needs a user gesture).
+   * Caller must ensurePermission / pick during the click that starts the scrape.
    * @param {FileSystemDirectoryHandle} root — Shared State workspace (contains athletes/)
    * @param {Array<{ path: string, content: string }>} files — paths relative to workspace root
    */
   async function writeFiles(root, files) {
-    const ok = await ensurePermission(root, "readwrite");
+    const ok = await hasPermission(root, "readwrite");
     if (!ok) {
       throw new Error(
-        "Write permission denied for Shared State folder. Re-pick the directory.",
+        "Write permission missing for Shared State folder. Click “Choose Shared State folder…” or Scrape again to re-grant while the click is still active.",
       );
     }
     for (const file of files) {
@@ -182,6 +195,7 @@
   global.ThomasScrapeFs = {
     HANDLE_KEY,
     isFsAccessSupported,
+    hasPermission,
     ensurePermission,
     saveSharedStateHandle,
     loadSharedStateHandle,

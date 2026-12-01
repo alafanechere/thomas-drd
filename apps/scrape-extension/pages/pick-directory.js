@@ -27,10 +27,11 @@ async function refresh() {
     return;
   }
 
-  const permitted = await fs.ensurePermission(handle, "readwrite");
+  // queryPermission only — requestPermission needs a click gesture.
+  const permitted = await fs.hasPermission(handle, "readwrite");
   if (!permitted) {
     setStatus(
-      `Saved folder “${handle.name}” needs write permission again. Click Choose folder… or grant when prompted on scrape.`,
+      `Saved folder “${handle.name}” needs write permission again. Click Choose folder… (permission must be requested from a click, not on page load).`,
       null,
     );
     return;
@@ -54,6 +55,7 @@ pickBtn.addEventListener("click", async () => {
   pickBtn.disabled = true;
   setStatus("Opening folder picker…", null);
   try {
+    // showDirectoryPicker runs in this click — before any long await.
     const handle = await globalThis.ThomasScrapeFs.pickSharedStateDirectory();
     const looksOk = await globalThis.ThomasScrapeFs.looksLikeSharedStateRoot(handle);
     setStatus(
@@ -72,6 +74,11 @@ pickBtn.addEventListener("click", async () => {
     const msg = err instanceof Error ? err.message : String(err);
     if (/abort/i.test(msg)) {
       setStatus("Picker cancelled.", null);
+    } else if (/user activation|requestPermission/i.test(msg)) {
+      setStatus(
+        "Folder picker needs a direct click. Close this window and use Choose Shared State folder… again.",
+        "err",
+      );
     } else {
       setStatus(msg, "err");
     }
