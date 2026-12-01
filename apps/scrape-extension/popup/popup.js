@@ -119,7 +119,7 @@ scrapeBtn.addEventListener("click", async () => {
   );
 
   scrapeBtn.disabled = true;
-  setStatus("Scraping current Strava tab… (scroll + activity enrich)", null);
+  setStatus("Scraping… walking week intervals + feed, then enriching activities", null);
 
   try {
     const tab = await getActiveTab();
