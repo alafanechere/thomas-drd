@@ -1,12 +1,25 @@
 /**
  * Extract Strava athlete meta + activities from the logged-in page.
- * Prefer `__NEXT_DATA__`, then DOM feed, then same-origin activity HTML fetches
+ *
+ * Primary pagination (Augustin): walk athlete week intervals
+ *   /athletes/<id>/interval?interval=YYYYWW&interval_type=week&chart_type=miles&year_offset=0
+ *   (same params as the hash UI: #interval?interval=202601&interval_type=week&…)
+ *
+ * Fallbacks: infinite-scroll DOM feed, then same-origin activity HTML fetches
  * (credentials: include — uses the user's Chrome Strava session).
  */
 (function (global) {
-  const SCRAPER_VERSION = "0.1.0-extension";
+  const SCRAPER_VERSION = "0.2.0-extension";
+
+  /** Default / hard caps — keep MVP scrapes bounded. */
   const MAX_ACTIVITIES = 80;
-  const MAX_SCROLL_ROUNDS = 8;
+  const HARD_MAX_ACTIVITIES = 200;
+  /** Walk at most this many weeks back (~1 year). */
+  const MAX_WEEK_INTERVALS = 52;
+  /** Stop after this many consecutive empty weeks. */
+  const MAX_EMPTY_WEEKS = 4;
+  const MAX_SCROLL_ROUNDS = 20;
+  const SCROLL_SETTLE_MS = 550;
 
   function parseAthleteIdFromUrl(url) {
     try {
@@ -59,10 +72,211 @@
     return new Promise((r) => setTimeout(r, ms));
   }
 
+  /** ISO week number 1–53 for a Date (UTC-ish local calendar date). */
+  function isoWeekParts(date = new Date()) {
+    const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+    // Thursday in current week decides the year.
+    d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+    const week = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+    return { year: d.getUTCFullYear(), week };
+  }
+
+  function formatWeekInterval(year, week) {
+    return `${year}${String(week).padStart(2, "0")}`;
+  }
+
+  function parseWeekInterval(interval) {
+    const m = String(interval).match(/^(\d{4})(\d{2})$/);
+    if (!m) return null;
+    return { year: Number(m[1]), week: Number(m[2]) };
+  }
+
+  /** Previous ISO-ish week label (treat max week as 53 so we never skip late Dec). */
+  function prevWeekInterval(year, week) {
+    if (week > 1) return { year, week: week - 1 };
+    return { year: year - 1, week: 53 };
+  }
+
+  function nextWeekInterval(year, week) {
+    if (week < 53) return { year, week: week + 1 };
+    return { year: year + 1, week: 1 };
+  }
+
+  /**
+   * Pull activity ids (and optional stubs) out of an /interval XHR body.
+   * Strava historically returns HTML/JS snippets; sometimes JSON.
+   */
+  function parseActivitiesFromIntervalBody(body, intervalLabel) {
+    if (!body) return [];
+    const rows = [];
+    const seen = new Set();
+
+    const pushId = (id, extra = {}) => {
+      const key = String(id);
+      if (!/^\d+$/.test(key) || seen.has(key)) return;
+      seen.add(key);
+      rows.push({
+        id: key,
+        sourceUrl: `https://www.strava.com/activities/${key}`,
+        interval: intervalLabel,
+        ...extra,
+      });
+    };
+
+    // JSON shapes: { models: [...] } or bare array / nested activities
+    try {
+      const data = typeof body === "string" ? JSON.parse(body) : body;
+      const models = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.models)
+          ? data.models
+          : Array.isArray(data?.activities)
+            ? data.activities
+            : null;
+      if (models) {
+        for (const m of models) {
+          const id = m?.id ?? m?.activity_id ?? m?.activityId;
+          if (id == null) continue;
+          pushId(id, {
+            name: m.name ?? m.title,
+            sport_type: m.sport_type ?? m.sportType ?? m.type ?? m.activity_type_display_name,
+            start_date_local: m.start_date_local ?? m.startLocal ?? m.start_time,
+            distance: m.distance_raw ?? m.distance,
+            moving_time: m.moving_time_raw ?? m.moving_time,
+            elevGain: m.elevation_gain_raw ?? m.total_elevation_gain ?? m.elevGain,
+          });
+        }
+        if (rows.length) return rows;
+      }
+    } catch {
+      // not JSON — fall through to regex / HTML
+    }
+
+    const text = String(body);
+    const idRe = /\/activities\/(\d+)/g;
+    let match;
+    while ((match = idRe.exec(text)) !== null) {
+      pushId(match[1]);
+    }
+    return rows;
+  }
+
+  async function fetchAthleteWeekInterval(athleteId, intervalLabel) {
+    const url =
+      `https://www.strava.com/athletes/${athleteId}/interval` +
+      `?interval=${encodeURIComponent(intervalLabel)}` +
+      `&interval_type=week&chart_type=miles&year_offset=0`;
+    const res = await fetch(url, {
+      credentials: "include",
+      headers: {
+        Accept:
+          "text/javascript, application/javascript, application/ecmascript, application/x-ecmascript, application/json, text/html, */*",
+        "X-Requested-With": "XMLHttpRequest",
+      },
+    });
+    if (res.status === 401 || res.status === 403) {
+      const err = new Error(
+        `Strava week interval fetch returned ${res.status} (not logged in or session expired). Log into Strava in this Chrome profile, reload the athlete page, and scrape again.`,
+      );
+      err.code = "AUTH";
+      throw err;
+    }
+    if (!res.ok) {
+      return { ok: false, status: res.status, rows: [] };
+    }
+    const text = await res.text();
+    return {
+      ok: true,
+      status: res.status,
+      rows: parseActivitiesFromIntervalBody(text, intervalLabel),
+      rawLength: text.length,
+    };
+  }
+
+  /**
+   * Page-to-page: walk week intervals backward from the current week.
+   * Matches the athlete UI hash: #interval?interval=YYYYWW&interval_type=week&…
+   */
+  async function walkWeekIntervals(athleteId, maxActivities) {
+    const byId = new Map();
+    let { year, week } = isoWeekParts(new Date());
+    let emptyStreak = 0;
+    let authError = null;
+    const visited = [];
+
+    for (let i = 0; i < MAX_WEEK_INTERVALS && byId.size < maxActivities; i++) {
+      const label = formatWeekInterval(year, week);
+      visited.push(label);
+      try {
+        const page = await fetchAthleteWeekInterval(athleteId, label);
+        if (!page.rows.length) {
+          emptyStreak += 1;
+          if (emptyStreak >= MAX_EMPTY_WEEKS) break;
+        } else {
+          emptyStreak = 0;
+          for (const row of page.rows) {
+            if (byId.size >= maxActivities) break;
+            if (!byId.has(row.id)) byId.set(row.id, row);
+          }
+        }
+      } catch (err) {
+        if (err && err.code === "AUTH") {
+          authError = err;
+          break;
+        }
+        emptyStreak += 1;
+        if (emptyStreak >= MAX_EMPTY_WEEKS) break;
+      }
+      await sleep(160);
+      ({ year, week } = prevWeekInterval(year, week));
+    }
+
+    return {
+      stubs: [...byId.values()],
+      weeksVisited: visited,
+      authError,
+    };
+  }
+
+  /** Optional: also poke the hash so the visible feed matches the walk. */
+  async function syncHashToWeek(intervalLabel) {
+    try {
+      const hash =
+        `#interval?interval=${intervalLabel}&interval_type=week&chart_type=miles&year_offset=0`;
+      if (location.hash !== hash) {
+        location.hash = hash;
+        await sleep(400);
+      }
+    } catch {
+      // ignore — XHR walk is authoritative
+    }
+  }
+
   async function scrollFeed() {
+    let lastCount = collectActivityHrefs().length;
+    let stableRounds = 0;
     for (let i = 0; i < MAX_SCROLL_ROUNDS; i++) {
-      window.scrollBy(0, Math.max(1200, window.innerHeight * 1.4));
-      await sleep(450);
+      const loadMore = document.querySelector(
+        'button[class*="load"], button[class*="Load"], a[class*="load-more"], button[data-testid*="load"]',
+      );
+      if (loadMore && !loadMore.disabled) {
+        try {
+          loadMore.click();
+        } catch {
+          // ignore
+        }
+      }
+      window.scrollBy(0, Math.max(1400, window.innerHeight * 1.6));
+      await sleep(SCROLL_SETTLE_MS);
+      const count = collectActivityHrefs().length;
+      if (count <= lastCount) {
+        stableRounds += 1;
+        if (stableRounds >= 3) break;
+      } else {
+        stableRounds = 0;
+        lastCount = count;
+      }
     }
     window.scrollTo(0, 0);
   }
@@ -76,9 +290,14 @@
       payload.startLocal ??
       payload.start_date_local ??
       payload.startDateLocal ??
+      payload.start_time ??
       payload.startDate ??
       "";
-    const date = String(start).slice(0, 10);
+    let date = String(start).slice(0, 10);
+    // Unix seconds / millis from training / interval JSON
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) && typeof payload.start_date_local_raw === "number") {
+      date = new Date(payload.start_date_local_raw * 1000).toISOString().slice(0, 10);
+    }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
 
     const sportRaw =
@@ -86,6 +305,7 @@
       payload.sport_type ??
       payload.sportType ??
       payload.type ??
+      payload.activity_type_display_name ??
       payload.activityType;
     const sport = normalizeSport(sportRaw);
 
@@ -196,9 +416,7 @@
     const seen = new Set();
     for (const payload of raw) {
       const id = payload.id != null ? String(payload.id) : String(payload.activityId ?? "");
-      const sourceUrl = id
-        ? `https://www.strava.com/activities/${id}`
-        : baseUrl;
+      const sourceUrl = id ? `https://www.strava.com/activities/${id}` : baseUrl;
       const row = activityFromPayload(
         { ...payload, id: payload.id ?? payload.activityId },
         sourceUrl,
@@ -213,7 +431,6 @@
   function parseMetricNumber(text) {
     if (!text) return undefined;
     const cleaned = String(text).replace(/,/g, "").trim();
-    // 12.3 km / 1,234 m / 45:30 / 1h 12m
     const hm = cleaned.match(/^(\d+)\s*h\s*(\d+)\s*m/i);
     if (hm) return Number(hm[1]) * 3600 + Number(hm[2]) * 60;
     const ms = cleaned.match(/^(\d+):(\d{2})(?::(\d{2}))?$/);
@@ -231,6 +448,14 @@
     if (unit === "km") return value * 1000;
     if (unit === "mi") return value * 1609.34;
     return value;
+  }
+
+  function approximateDateFromInterval(intervalLabel) {
+    const parts = parseWeekInterval(intervalLabel);
+    if (!parts) return undefined;
+    // Monday of ISO week (good enough when activity page enrich fails).
+    const simple = new Date(Date.UTC(parts.year, 0, 1 + (parts.week - 1) * 7));
+    return simple.toISOString().slice(0, 10);
   }
 
   function activitiesFromDomFeed() {
@@ -264,29 +489,25 @@
         card?.getAttribute("data-sport");
       if (sportHint) sport = normalizeSport(sportHint);
 
-      // Heuristic date: <time datetime> near the card
       const timeEl = card?.querySelector("time[datetime]");
       let date = timeEl?.getAttribute("datetime")?.slice(0, 10);
       if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-        // Skip DOM stubs without a reliable date — enrichment pass fills them.
-        continue;
+        // Keep stub — week walk / enrich will fill the date.
+        date = undefined;
       }
 
       const activity = {
         id: key,
         sport: sport || "unknown",
-        date,
+        date: date || "1970-01-01",
         title: title || undefined,
         sourceUrl: `https://www.strava.com/activities/${id}`,
+        _needsEnrich: !date,
       };
 
       const text = card?.textContent || "";
-      const elevMatch = text.match(/([\d,.]+)\s*m\b/);
       const distMatch = text.match(/([\d,.]+)\s*km\b/i);
       if (distMatch) activity.distanceM = parseMetricNumber(`${distMatch[1]} km`);
-      if (elevMatch && !distMatch) {
-        // avoid mistaking distance units — only elevation if labeled
-      }
       const elevLabeled = text.match(/([\d,.]+)\s*m\s*(elev|gain|D\+|ascension)/i);
       if (elevLabeled) activity.elevationGainM = parseMetricNumber(`${elevLabeled[1]} m`);
 
@@ -312,7 +533,6 @@
       const pageProps = pagePropsFromNextData(nextData);
       const activity = pageProps?.activity;
       if (!activity) {
-        // Some layouts nest differently
         const found = [];
         walkForActivities(pageProps, found);
         if (!found.length) return null;
@@ -324,6 +544,31 @@
     }
   }
 
+  function stubToActivity(stub) {
+    if (!stub?.id) return null;
+    const payload = {
+      id: stub.id,
+      name: stub.name,
+      sport_type: stub.sport_type,
+      start_date_local: stub.start_date_local,
+      start_date_local_raw: stub.start_date_local_raw,
+      distance: typeof stub.distance === "number" ? stub.distance : undefined,
+      moving_time: typeof stub.moving_time === "number" ? stub.moving_time : undefined,
+      elevGain: typeof stub.elevGain === "number" ? stub.elevGain : undefined,
+    };
+    let row = activityFromPayload(payload, stub.sourceUrl);
+    if (!row && stub.interval) {
+      const approx = approximateDateFromInterval(stub.interval);
+      if (approx) {
+        row = activityFromPayload(
+          { ...payload, start_date_local: `${approx}T12:00:00` },
+          stub.sourceUrl,
+        );
+      }
+    }
+    return row;
+  }
+
   /**
    * Main scrape of the current athlete tab.
    * @param {{ maxActivities?: number }} [options]
@@ -331,16 +576,17 @@
   async function scrapeCurrentAthletePage(options = {}) {
     const { buildSummary } = global.ThomasScrapeSummary;
     const { mvpSportsIn } = global.ThomasScrapeSports;
-    const maxActivities = options.maxActivities ?? MAX_ACTIVITIES;
+    const maxActivities = Math.min(
+      HARD_MAX_ACTIVITIES,
+      Math.max(1, options.maxActivities ?? MAX_ACTIVITIES),
+    );
 
-    const profileUrl = location.href.split("?")[0];
+    const profileUrl = location.href.split("#")[0].split("?")[0];
     if (!/\/athletes\/\d+/i.test(location.pathname)) {
       throw new Error(
         "Open a Strava athlete profile URL (https://www.strava.com/athletes/<id>) in this tab, then scrape again.",
       );
     }
-
-    await scrollFeed();
 
     const nextData = readNextDataFromDocument();
     const pageProps = pagePropsFromNextData(nextData) ?? {};
@@ -350,15 +596,46 @@
     const isLoggedIn =
       pageProps.isLoggedIn === true || Boolean(pageProps.currentAthlete);
 
-    let activities = activitiesFromPageProps(pageProps, profileUrl);
-    const fromDom = activitiesFromDomFeed();
-    const byId = new Map(activities.map((a) => [a.id, a]));
-    for (const row of fromDom) {
-      if (!byId.has(row.id)) byId.set(row.id, row);
+    if (!athleteId) {
+      throw new Error("Could not parse Strava athlete id from this tab.");
     }
 
-    const hrefs = collectActivityHrefs();
-    for (const href of hrefs) {
+    // 1) Week-interval page walk (primary).
+    const weekWalk = await walkWeekIntervals(athleteId, maxActivities);
+    if (weekWalk.weeksVisited[0]) {
+      await syncHashToWeek(weekWalk.weeksVisited[0]);
+    }
+
+    // 2) DOM scroll as a supplement (first screen + load-more).
+    await scrollFeed();
+
+    const byId = new Map();
+
+    for (const stub of weekWalk.stubs) {
+      const row = stubToActivity(stub);
+      if (row) {
+        byId.set(row.id, { ...row, _fromInterval: true });
+      } else {
+        byId.set(`strava-${stub.id}`, {
+          id: `strava-${stub.id}`,
+          sport: "unknown",
+          date: approximateDateFromInterval(stub.interval) || "1970-01-01",
+          sourceUrl: stub.sourceUrl,
+          _needsEnrich: true,
+        });
+      }
+    }
+
+    for (const row of activitiesFromPageProps(pageProps, profileUrl)) {
+      if (!byId.has(row.id)) byId.set(row.id, row);
+    }
+    for (const row of activitiesFromDomFeed()) {
+      const prev = byId.get(row.id);
+      if (!prev) byId.set(row.id, row);
+      else if (prev.date === "1970-01-01" && row.date !== "1970-01-01") byId.set(row.id, row);
+    }
+
+    for (const href of collectActivityHrefs()) {
       const id = parseActivityIdFromUrl(href);
       if (!id) continue;
       const key = `strava-${id}`;
@@ -373,23 +650,28 @@
       }
     }
 
-    // Enrich via same-origin fetches (logged-in session cookies).
+    // 3) Enrich via same-origin activity page fetches (session cookies).
     const stubs = [...byId.values()].slice(0, maxActivities);
     for (const stub of stubs) {
       const enriched = await enrichFromActivityPage(stub.sourceUrl);
       if (!enriched) {
-        if (stub._needsEnrich || stub.date === "1970-01-01") {
+        if (stub._needsEnrich && stub.date === "1970-01-01") {
           byId.delete(stub.id);
         }
         continue;
       }
-      byId.set(enriched.id, { ...stub, ...enriched, _needsEnrich: undefined });
-      await sleep(120);
+      byId.set(enriched.id, {
+        ...stub,
+        ...enriched,
+        _needsEnrich: undefined,
+        _fromInterval: undefined,
+      });
+      await sleep(100);
     }
 
-    activities = [...byId.values()]
+    const activities = [...byId.values()]
       .filter((a) => /^\d{4}-\d{2}-\d{2}$/.test(a.date) && a.date !== "1970-01-01")
-      .map(({ _needsEnrich, ...rest }) => rest)
+      .map(({ _needsEnrich, _fromInterval, ...rest }) => rest)
       .sort((a, b) => (a.date === b.date ? a.id.localeCompare(b.id) : a.date.localeCompare(b.date)))
       .slice(0, maxActivities);
 
@@ -401,28 +683,44 @@
     const sportsDetected = mvpSportsIn(activities.map((a) => a.sport));
 
     let notes;
-    if (!isLoggedIn) {
+    if (weekWalk.authError) {
+      notes = weekWalk.authError.message;
+    } else if (!isLoggedIn) {
       notes =
         "Extension scrape ran but Strava did not report logged-in. Log into Strava in this Chrome profile, reload the athlete page, and scrape again.";
     } else if (activities.length === 0) {
       notes =
-        "Logged-in session detected, but no activity rows were extracted. Scroll the feed, confirm you can see activities, then retry.";
+        "Logged-in session detected, but no activity rows were extracted from week intervals or the feed. Open the athlete page, confirm activities are visible, then retry.";
     } else {
       notes =
-        "Chrome extension scrape using the user's logged-in Strava session (no Playwright / CDP). Drop the zip under packages/shared-state/.";
+        `Chrome extension scrape (week intervals + feed). Walked ${weekWalk.weeksVisited.length} week page(s) ` +
+        `(cap ${MAX_WEEK_INTERVALS} weeks / ${maxActivities} activities). ` +
+        `Drop the zip under packages/shared-state/.`;
+    }
+
+    if (weekWalk.authError && activities.length === 0) {
+      throw weekWalk.authError;
     }
 
     const profileMeta = {
-      url: athleteId ? `https://www.strava.com/athletes/${athleteId}` : profileUrl,
+      url: `https://www.strava.com/athletes/${athleteId}`,
       scrapedAt: new Date().toISOString(),
       sportsDetected,
       zones: uniqueZones,
-      sourceAthleteId: athleteId ?? undefined,
+      sourceAthleteId: athleteId,
       sourceDisplayName: athlete ? displayName(athlete) : undefined,
       scrapeMode: "extension",
       scraperVersion: SCRAPER_VERSION,
       notes,
       sessionLoggedIn: isLoggedIn,
+      weekIntervalsVisited: weekWalk.weeksVisited.slice(0, 12),
+      pagination: {
+        strategy: "athlete-week-interval",
+        intervalType: "week",
+        maxWeekIntervals: MAX_WEEK_INTERVALS,
+        maxActivities,
+        weeksVisitedCount: weekWalk.weeksVisited.length,
+      },
     };
 
     return {
@@ -434,8 +732,19 @@
 
   global.ThomasScrapeExtract = {
     SCRAPER_VERSION,
+    MAX_ACTIVITIES,
+    HARD_MAX_ACTIVITIES,
+    MAX_WEEK_INTERVALS,
     scrapeCurrentAthletePage,
     parseAthleteIdFromUrl,
     parseActivityIdFromUrl,
+    // Exported for unit tests
+    isoWeekParts,
+    formatWeekInterval,
+    parseWeekInterval,
+    prevWeekInterval,
+    nextWeekInterval,
+    parseActivitiesFromIntervalBody,
+    approximateDateFromInterval,
   };
 })(typeof globalThis !== "undefined" ? globalThis : self);

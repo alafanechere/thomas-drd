@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Thomas DRD — Strava Reference Scrape",
-  "version": "0.1.0",
-  "description": "Scrape a Strava Reference Profile from your logged-in Chrome session into Shared State reference/ JSON (Activity Archive).",
+  "version": "0.2.0",
+  "description": "Scrape a Strava Reference Profile from your logged-in Chrome session into Shared State reference/ JSON (Activity Archive). Paginates athlete week intervals.",
   "action": {
     "default_title": "Scrape Strava Reference Profile",
     "default_popup": "popup/popup.html",
