@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Thomas DRD — Scrape</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Reference scrape</h1>
+        <p class="sub">
+          Uses your logged-in Strava Chrome session. Writes Shared State
+          <code>reference/</code> only.
+        </p>
+      </header>
+
+      <label class="field">
+        <span>Athlete id (Shared State folder)</span>
+        <input id="athleteId" type="text" value="thomas-drd" autocomplete="off" spellcheck="false" />
+      </label>
+
+      <label class="field">
+        <span>Max activities</span>
+        <input id="maxActivities" type="number" min="1" max="200" value="80" />
+      </label>
+
+      <p id="tabInfo" class="tab-info">Detecting active tab…</p>
+
+      <div class="actions">
+        <button id="scrapeBtn" type="button">Scrape current tab</button>
+      </div>
+
+      <pre id="status" class="status" hidden></pre>
+    </main>
+    <script src="../lib/zip.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
