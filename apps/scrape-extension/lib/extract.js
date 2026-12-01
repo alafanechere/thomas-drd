@@ -13,7 +13,7 @@
 
   /** Default / hard caps — keep MVP scrapes bounded. */
   const MAX_ACTIVITIES = 80;
-  const HARD_MAX_ACTIVITIES = 200;
+  const HARD_MAX_ACTIVITIES = 2000;
   /** Walk at most this many weeks back (~1 year). */
   const MAX_WEEK_INTERVALS = 52;
   /** Stop after this many consecutive empty weeks. */
