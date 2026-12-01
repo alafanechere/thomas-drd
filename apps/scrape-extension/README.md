@@ -63,6 +63,20 @@ unzip ~/Downloads/thomas-drd-reference.zip
 # → athletes/thomas-drd/reference/...
 ```
 
+## Extraction sources (efficiency path)
+
+Logged-in athlete HTML (dump hooks from `https://www.strava.com/athletes/63462279`) embeds activity stats in React mounts. The extension prefers those over slow DOM scraping:
+
+| Source | What it yields |
+|--------|----------------|
+| `data-react-class=MediaThumbnailList` / `AthleteProfileHeaderMediaGrid` → `data-react-props` | Activity objects: id, name, type, distance, times, elev, `start_date` |
+| `data-react-class=Microfrontend` feed (`strava_feed` / `./App`) → `preFetchedEntries[].activity` | Feed activities with stats, map, `startDate`, `deviceName` |
+| `meta[name=csrf-token]` | Sent as `X-CSRF-Token` on same-origin interval / enrich fetches |
+| `link[rel=canonical]` / `og:url` | Athlete id fallback |
+| `__NEXT_DATA__` `pageProps.athlete` | Athlete display meta when present |
+
+`profile-meta.json` records `extractSources` and `pagination.strategy: "react-props+athlete-week-interval"`.
+
 ## Pagination (week intervals)
 
 Strava’s athlete UI pages activities by **week** using a hash like:
@@ -71,13 +85,13 @@ Strava’s athlete UI pages activities by **week** using a hash like:
 https://www.strava.com/athletes/63462279#interval?interval=202601&interval_type=week&chart_type=miles&year_offset=0
 ```
 
-The extension walks the same sequence **server-side** (logged-in cookies):
+The extension walks the same sequence **server-side** (logged-in cookies + CSRF when present):
 
 ```
 GET /athletes/<id>/interval?interval=YYYYWW&interval_type=week&chart_type=miles&year_offset=0
 ```
 
-starting at the current ISO week and stepping **backward** (`202601` → `202553` → …) until an MVP cap is hit.
+starting at the current ISO week and stepping **backward** (`202601` → `202553` → …). Each interval body is parsed for the **same** `data-react-props` / feed entries / JSON models before falling back to activity-href regex. Per-activity HTML enrich runs **only** for incomplete rows (missing sport/date/stats).
 
 ### MVP caps
 
@@ -85,17 +99,15 @@ starting at the current ISO week and stepping **backward** (`202601` → `202553
 |-----|---------|--------|
 | Max activities | **80** (popup editable, hard max **2000**) | Archive size bound |
 | Max week pages | **52** (~1 year) | Stops earlier after **4** consecutive empty weeks |
-| DOM scroll rounds | 20 | Supplement only; week walk is primary |
-
-`profile-meta.json` records `pagination.strategy: "athlete-week-interval"` and a sample of visited week labels.
+| DOM scroll rounds | 8 | Last-resort supplement when react-props + intervals are thin |
 
 ## Notes
 
-- Athlete meta comes from page `__NEXT_DATA__` (`pageProps.athlete`).
-- Activity rows come from week-interval XHR + optional feed scroll, then same-origin activity page enrich for sport/date/title (and stats when the session can see them).
+- FS Access write path is unchanged (pick Shared State folder → write `reference/`).
 - If Strava does not report logged-in / week fetches return 401, reload the athlete tab after signing in and scrape again.
 - FS Access + IndexedDB handle persistence is Chromium-oriented; use zip on browsers without the API.
 - No network calls leave Strava except an optional zip download you save locally.
+- Do not commit HTML dumps, cookies, or CSRF tokens from a logged-in session.
 
 ## Dev smoke test
 

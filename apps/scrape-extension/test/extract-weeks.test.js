@@ -79,5 +79,5 @@ test("MVP caps are documented constants", () => {
   assert.equal(ex.MAX_ACTIVITIES, 80);
   assert.equal(ex.HARD_MAX_ACTIVITIES, 2000);
   assert.equal(ex.MAX_WEEK_INTERVALS, 52);
-  assert.match(ex.SCRAPER_VERSION, /^0\.2/);
+  assert.match(ex.SCRAPER_VERSION, /^0\.4/);
 });
