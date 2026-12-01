@@ -29,29 +29,33 @@ pnpm --filter @thomas-drd/scrape test
 # MVP unlock — fixture seed
 pnpm --filter @thomas-drd/scrape scrape:example
 
-# Private / friends-only profile — system Google Chrome over CDP
-pnpm --filter @thomas-drd/scrape run login
-# ONE ACTION: in the Google Chrome window that opens (dedicated debug
-# profile under ~/.config/thomas-drd/chrome-profile — not your main Chrome),
-# log into Strava. Google sign-in works there. Do not paste passwords into chat.
+# Private / friends-only — reuse everyday Chrome Strava session via CDP
+pnpm --filter @thomas-drd/scrape run cli -- --login --use-default-profile
+# ONE ACTION: Quit Google Chrome completely (Cmd+Q). We relaunch your
+# normal profile with --remote-debugging-port (no wipe; no password in chat).
 
 pnpm --filter @thomas-drd/scrape run cli -- \
   --url https://www.strava.com/athletes/<id> \
   --workspace ../shared-state \
-  --athlete-id <id>
+  --athlete-id <id> \
+  --use-default-profile
 ```
 
 ## Local session (system Chrome CDP)
 
-Playwright Chromium is **not** used for login — Google OAuth blocks automation browsers. `--login` launches real `/Applications/Google Chrome.app` with:
+Playwright Chromium is **not** used for Google/Strava login (OAuth blocks automation browsers). Prefer:
 
-- `--remote-debugging-port=9222`
-- `--user-data-dir=~/.config/thomas-drd/chrome-profile` (dedicated; **never** your main Chrome profile)
+```bash
+thomas-scrape --login --use-default-profile
+```
+
+That waits for you to **Quit Chrome (Cmd+Q)**, then relaunches `/Applications/Google Chrome.app` with your everyday user-data-dir and `--remote-debugging-port=9222` so an existing Strava session is reused. We never delete that profile.
 
 | Knob | Purpose |
 |------|---------|
-| `--login` | Launch system Chrome + wait for Strava login; save `storageState` off-repo |
-| `--chrome-profile <path>` | Override dedicated user-data-dir |
+| `--login` | Capture Strava session via CDP; save `storageState` off-repo |
+| `--use-default-profile` | Everyday Chrome user-data-dir (quit Chrome first) |
+| `--chrome-profile <path>` | Override user-data-dir (default dedicated under `~/.config/thomas-drd/chrome-profile`) |
 | `--cdp-url <url>` | Override DevTools endpoint (default `http://127.0.0.1:9222`) |
 | `--storage-state <path>` | Override storageState JSON path |
 | `THOMAS_SCRAPE_CHROME_PROFILE` | Env override for profile dir (path only) |

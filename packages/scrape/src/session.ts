@@ -36,6 +36,17 @@ export function defaultChromeProfileDir(): string {
   return join(configRoot(), "chrome-profile");
 }
 
+/** Augustin's everyday Chrome user-data-dir (macOS). Never delete/wipe this. */
+export function defaultSystemChromeUserDataDir(): string {
+  if (process.platform === "darwin") {
+    return join(homedir(), "Library", "Application Support", "Google", "Chrome");
+  }
+  if (process.platform === "win32") {
+    return join(homedir(), "AppData", "Local", "Google", "Chrome", "User Data");
+  }
+  return join(homedir(), ".config", "google-chrome");
+}
+
 export function defaultCdpUrl(port = DEFAULT_CDP_PORT): string {
   return `http://127.0.0.1:${port}`;
 }
@@ -243,6 +254,32 @@ async function isLoggedIn(context: BrowserContext): Promise<boolean> {
   return logout > 0;
 }
 
+export async function isChromeRunning(): Promise<boolean> {
+  if (process.platform === "darwin") {
+    return new Promise((resolveRunning) => {
+      const p = spawn("pgrep", ["-x", "Google Chrome"]);
+      p.on("exit", (code) => resolveRunning(code === 0));
+      p.on("error", () => resolveRunning(false));
+    });
+  }
+  return false;
+}
+
+/**
+ * Wait until everyday Google Chrome has quit so we can relaunch the same
+ * user-data-dir with --remote-debugging-port (profile must not be locked).
+ */
+export async function waitForChromeQuit(timeoutMs = 10 * 60_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!(await isChromeRunning())) return;
+    await delay(1000);
+  }
+  throw new Error(
+    "Timed out waiting for Google Chrome to quit. Press Cmd+Q in Chrome, then re-run.",
+  );
+}
+
 export interface LoginOptions {
   /** Absolute path for Playwright storageState JSON (off-repo). */
   storageStatePath: string;
@@ -250,76 +287,110 @@ export interface LoginOptions {
   cdpUrl?: string;
   /** Max wait for interactive login (ms). */
   timeoutMs?: number;
+  /**
+   * When true, use the everyday Chrome user-data-dir (after Chrome has quit).
+   * Reuses an existing Strava/Google session without a second login.
+   */
+  useDefaultProfile?: boolean;
 }
 
 /**
- * Launch real Google Chrome (CDP + dedicated profile). Augustin logs into Strava
- * in that window (Google OAuth works — this is not Playwright Chromium).
- * Saves storageState off-repo for later scrapes; leaves the Chrome profile logged in.
+ * Attach to system Google Chrome over CDP and persist storageState.
+ *
+ * Preferred private-profile path (`useDefaultProfile`):
+ *   1) Augustin quits everyday Chrome (Cmd+Q) so the profile unlocked
+ *   2) We relaunch THAT user-data-dir with --remote-debugging-port (no wipe)
+ *   3) Existing Strava/Google session is reused — no password in chat
+ *
+ * Fallback: dedicated ~/.config/thomas-drd/chrome-profile (empty until he logs in).
  */
 export async function loginAndSaveStorageState(options: LoginOptions): Promise<string> {
   const storageStatePath = resolve(options.storageStatePath);
   const timeoutMs = options.timeoutMs ?? 15 * 60_000;
   await mkdir(dirname(storageStatePath), { recursive: true, mode: 0o700 });
 
+  const useDefault = Boolean(options.useDefaultProfile);
+  const profileDir = useDefault
+    ? resolveChromeProfileDir(options.chromeProfileDir ?? defaultSystemChromeUserDataDir())
+    : resolveChromeProfileDir(options.chromeProfileDir);
+
+  if (useDefault) {
+    if (await isChromeRunning()) {
+      const banner = [
+        "",
+        "════════════════════════════════════════════════════════════",
+        "  ACTION (one step): Quit Google Chrome completely (Cmd+Q).",
+        "  We will relaunch YOUR normal Chrome profile with a debug",
+        "  port to reuse the Strava session already there.",
+        "  Do NOT paste your password into chat.",
+        "  We do not wipe or replace your Chrome profile.",
+        "════════════════════════════════════════════════════════════",
+        "",
+      ].join("\n");
+      console.error(banner);
+      notifyMac("thomas-scrape", "Quit Google Chrome (Cmd+Q) so we can reuse your Strava session.");
+      spawn(
+        "osascript",
+        [
+          "-e",
+          'display notification "Quit Google Chrome (Cmd+Q) — needed to reuse your Strava login for the scrape." with title "thomas-scrape"',
+        ],
+        { stdio: "ignore", detached: true },
+      ).unref();
+      await waitForChromeQuit(timeoutMs);
+    }
+  }
+
   const handle = await connectSystemChrome({
     cdpUrl: options.cdpUrl,
-    profileDir: options.chromeProfileDir,
-    startUrl: LOGIN_URL,
+    profileDir,
+    startUrl: useDefault ? DASHBOARD_URL : LOGIN_URL,
   });
 
   const context = handle.browser.contexts()[0] ?? (await handle.browser.newContext());
-  const page = context.pages()[0] ?? (await context.newPage());
+  let page = context.pages().find((p) => !p.isClosed()) ?? (await context.newPage());
   if (!/strava\.com/i.test(page.url())) {
-    await page.goto(LOGIN_URL, { waitUntil: "domcontentloaded", timeout: 60_000 });
+    await page.goto(useDefault ? DASHBOARD_URL : LOGIN_URL, {
+      waitUntil: "domcontentloaded",
+      timeout: 60_000,
+    });
   }
 
-  const banner = [
-    "",
-    "════════════════════════════════════════════════════════════",
-    "  ACTION (one step): In the Google Chrome window that just",
-    "  opened (thomas-drd debug profile — not your main Chrome),",
-    "  log into Strava. Google sign-in works in this window.",
-    "  Do NOT paste your password into chat.",
-    "  Leave the window open; we auto-save when the dashboard",
-    "  appears, then scrape continues.",
-    `  Profile dir: ${handle.profileDir}`,
-    `  CDP: ${handle.cdpUrl}`,
-    "════════════════════════════════════════════════════════════",
-    "",
-  ].join("\n");
-  console.error(banner);
-  notifyMac(
-    "thomas-scrape",
-    "Log into Strava in the Google Chrome debug window (Google sign-in OK).",
-  );
-  if (process.platform === "darwin") {
-    spawn(
-      "osascript",
+  if (!useDefault) {
+    console.error(
       [
-        "-e",
-        'display dialog "One action: in the Google Chrome window that opened (debug profile), log into Strava. Google sign-in works there. Do not paste your password into Cursor. Leave the window open." buttons {"OK"} default button "OK" with title "thomas-scrape"',
-      ],
-      { stdio: "ignore", detached: true },
-    ).unref();
+        "",
+        "════════════════════════════════════════════════════════════",
+        "  ACTION (one step): In the Google Chrome window that just",
+        "  opened (dedicated debug profile), log into Strava.",
+        "  Do NOT paste your password into chat. Leave it open.",
+        `  Profile dir: ${handle.profileDir}`,
+        `  CDP: ${handle.cdpUrl}`,
+        "════════════════════════════════════════════════════════════",
+        "",
+      ].join("\n"),
+    );
+    notifyMac("thomas-scrape", "Log into Strava in the dedicated Chrome debug window.");
+  } else {
+    console.error(`Using everyday Chrome profile via CDP: ${handle.profileDir}`);
   }
 
   const deadline = Date.now() + timeoutMs;
   try {
     while (Date.now() < deadline) {
       try {
+        page = context.pages().find((p) => !p.isClosed()) ?? page;
+        if (await isLoggedIn(context)) break;
         const url = page.url();
         if (/strava\.com/i.test(url) && !/\/login|\/register/i.test(url)) {
           if (await isLoggedIn(context)) break;
         }
-        // If still on login after a while, keep waiting — user may be in Google OAuth popup
-        if (await isLoggedIn(context)) break;
         await delay(1500);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (/closed|Target page|browser has been closed/i.test(msg)) {
           throw new Error(
-            "Chrome/CDP disconnected before login was saved. Re-run --login and leave the debug Chrome window open.",
+            "Chrome/CDP disconnected before login was saved. Re-run --login.",
           );
         }
         throw err;
@@ -327,29 +398,28 @@ export async function loginAndSaveStorageState(options: LoginOptions): Promise<s
     }
 
     if (!(await isLoggedIn(context))) {
-      // Last nudge to dashboard
       await page.goto(DASHBOARD_URL, { waitUntil: "domcontentloaded", timeout: 60_000 }).catch(() => undefined);
       if (!(await isLoggedIn(context))) {
         throw new Error(
-          `Timed out after ${Math.round(timeoutMs / 1000)}s waiting for Strava login in system Chrome. Re-run --login.`,
+          useDefault
+            ? "Everyday Chrome profile opened via CDP, but Strava is not logged in. Log into Strava in that window, or re-run after signing in normally."
+            : `Timed out after ${Math.round(timeoutMs / 1000)}s waiting for Strava login. Re-run --login.`,
         );
       }
     }
 
     await context.storageState({ path: storageStatePath });
-    // Marker so future runs know the dedicated profile was used at least once
     await writeFile(
-      join(handle.profileDir, ".thomas-scrape-session"),
-      `${new Date().toISOString()}\n`,
+      join(configRoot(), ".thomas-scrape-session"),
+      `${new Date().toISOString()} profile=${handle.profileDir}\n`,
       { mode: 0o600 },
     );
     console.error(`Saved Strava storageState to ${storageStatePath}`);
-    console.error(`Chrome profile (reuse next time): ${handle.profileDir}`);
-    console.error("Neither path is committed — keep them local.");
-    notifyMac("thomas-scrape", "Strava session saved from system Chrome.");
+    console.error(`Chrome profile: ${handle.profileDir}`);
+    console.error("storageState is local-only — do not commit it.");
+    notifyMac("thomas-scrape", "Strava session captured. Scrape can continue.");
     return storageStatePath;
   } finally {
-    // Disconnect Playwright only; keep Chrome open so the profile stays warm for scrape.
     await handle.close({ killChrome: false });
   }
 }

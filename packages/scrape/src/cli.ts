@@ -10,6 +10,7 @@ import {
   defaultChromeProfileDir,
   defaultCdpUrl,
   defaultStorageStatePath,
+  defaultSystemChromeUserDataDir,
   loginAndSaveStorageState,
   resolveChromeProfileDir,
   resolveCdpUrl,
@@ -38,24 +39,26 @@ Options:
   --athlete-id <id>        Athlete id under workspace/athletes/ (default: _example)
   --activity-url <url>     Extra activity URL to include (repeatable)
   --fixture                Write deterministic MVP seed archive (recommended for unlock)
-  --login                  Open system Google Chrome (CDP + dedicated profile); log into Strava there
+  --login                  Capture Strava session via system Google Chrome CDP
+  --use-default-profile    Reuse everyday Chrome user-data-dir (requires Chrome quit first)
   --storage-state <path>   Playwright storageState JSON (default: env ${ENV_STORAGE_STATE}
                            or ${defaultStorageStatePath()})
-  --chrome-profile <path>  Dedicated Chrome user-data-dir (default: ${defaultChromeProfileDir()})
-                           Never your main ~/Library/.../Google/Chrome profile
+  --chrome-profile <path>  Chrome user-data-dir (default dedicated: ${defaultChromeProfileDir()})
   --cdp-url <url>          Chrome DevTools endpoint (default: ${defaultCdpUrl()})
   --headed                 Legacy anonymous headed scrape (not used with --login / CDP)
   --help                   Show this help
 
-Session (private profiles — system Chrome only):
-  1) thomas-scrape --login
-     → Launches /Applications/Google Chrome.app with --remote-debugging-port
-       and a dedicated user-data-dir under ~/.config/thomas-drd/chrome-profile
-     → ONE ACTION: log into Strava in that Chrome window (Google OAuth works).
-       Do not paste passwords into chat. Leave the window open.
+Session (private profiles — system Chrome CDP only, never Playwright Chromium login):
+  Recommended (reuse existing Strava login in everyday Chrome):
+  1) thomas-scrape --login --use-default-profile
+     → ONE ACTION: Quit Google Chrome (Cmd+Q). We relaunch your normal
+       profile (${defaultSystemChromeUserDataDir()}) with
+       --remote-debugging-port — no wipe, no password in chat.
   2) thomas-scrape --url https://www.strava.com/athletes/<id> \\
-       --workspace ../shared-state --athlete-id <id>
-     → Reuses the same Chrome profile / storageState via CDP.
+       --workspace ../shared-state --athlete-id <id> --use-default-profile
+
+  Alternative empty dedicated profile: --login (without --use-default-profile)
+  → ${defaultChromeProfileDir()}
 
 Environment (paths only — never cookie values):
   ${ENV_STORAGE_STATE}
@@ -121,11 +124,15 @@ async function main(): Promise<void> {
 
   const fixture = hasFlag(argv, "--fixture");
   const doLogin = hasFlag(argv, "--login");
+  const useDefaultProfile = hasFlag(argv, "--use-default-profile");
   const urlFlag = flagValue(argv, "--url");
   const activityUrls = flagAll(argv, "--activity-url");
   const headed = hasFlag(argv, "--headed");
   const storageStatePath = resolveStorageStatePath(flagValue(argv, "--storage-state"));
-  const chromeProfileDir = resolveChromeProfileDir(flagValue(argv, "--chrome-profile"));
+  const chromeProfileDir = resolveChromeProfileDir(
+    flagValue(argv, "--chrome-profile") ??
+      (useDefaultProfile ? defaultSystemChromeUserDataDir() : undefined),
+  );
   const cdpUrl = resolveCdpUrl(flagValue(argv, "--cdp-url"));
 
   if (doLogin) {
@@ -133,6 +140,7 @@ async function main(): Promise<void> {
       storageStatePath,
       chromeProfileDir,
       cdpUrl,
+      useDefaultProfile,
     });
     const wantsScrape = Boolean(urlFlag) || hasFlag(argv, "--athlete-dir") || hasFlag(argv, "--workspace");
     if (!wantsScrape && !fixture) {
@@ -171,7 +179,13 @@ async function main(): Promise<void> {
   }
 
   const hasSession = !fixture && (await storageStateExists(storageStatePath));
-  const useSystemChrome = !fixture && (doLogin || hasSession || hasFlag(argv, "--cdp-url") || hasFlag(argv, "--chrome-profile"));
+  const useSystemChrome =
+    !fixture &&
+    (doLogin ||
+      hasSession ||
+      useDefaultProfile ||
+      hasFlag(argv, "--cdp-url") ||
+      hasFlag(argv, "--chrome-profile"));
 
   if (!fixture && !useSystemChrome) {
     console.error(
