@@ -1,9 +1,9 @@
 {
   "name": "@thomas-drd/scrape-extension",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "Chrome MV3 extension: scrape Strava Reference Profile into Shared State via File System Access (zip fallback)",
+  "description": "Chrome MV3 extension: scrape Strava Reference Profile via react-props + week intervals into Shared State",
   "scripts": {
     "test": "node --test test/*.test.js"
   },
