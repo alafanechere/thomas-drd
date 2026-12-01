@@ -47,11 +47,13 @@ function loadFsWrite() {
     }
 
     async queryPermission() {
-      return "granted";
+      return this._permission || "granted";
     }
 
     async requestPermission() {
-      return "granted";
+      this._requestPermissionCalls = (this._requestPermissionCalls || 0) + 1;
+      this._permission = this._requestResult || "granted";
+      return this._permission;
     }
   }
 
@@ -197,4 +199,46 @@ test("reference paths default athlete id thomas-drd", () => {
   for (const path of expected) {
     assert.match(path, /^athletes\/thomas-drd\/reference\//);
   }
+});
+
+test("writeFiles queries permission but never calls requestPermission", async () => {
+  const { fs, fakeRoot } = loadFsWrite();
+  fakeRoot._permission = "granted";
+  fakeRoot._requestPermissionCalls = 0;
+
+  await fs.writeFiles(fakeRoot, [
+    { path: "athletes/thomas-drd/reference/profile-meta.json", content: "{}\n" },
+  ]);
+
+  assert.equal(fakeRoot._requestPermissionCalls, 0);
+  assert.equal(await fs.hasPermission(fakeRoot, "readwrite"), true);
+});
+
+test("writeFiles refuses without calling requestPermission when prompt", async () => {
+  const { fs, fakeRoot } = loadFsWrite();
+  fakeRoot._permission = "prompt";
+  fakeRoot._requestPermissionCalls = 0;
+
+  await assert.rejects(
+    () =>
+      fs.writeFiles(fakeRoot, [
+        { path: "athletes/thomas-drd/reference/profile-meta.json", content: "{}\n" },
+      ]),
+    /Write permission missing/,
+  );
+  assert.equal(fakeRoot._requestPermissionCalls, 0);
+});
+
+test("ensurePermission may request; hasPermission is query-only", async () => {
+  const { fs, fakeRoot } = loadFsWrite();
+  fakeRoot._permission = "prompt";
+  fakeRoot._requestResult = "granted";
+  fakeRoot._requestPermissionCalls = 0;
+
+  assert.equal(await fs.hasPermission(fakeRoot, "readwrite"), false);
+  assert.equal(fakeRoot._requestPermissionCalls, 0);
+
+  assert.equal(await fs.ensurePermission(fakeRoot, "readwrite"), true);
+  assert.equal(fakeRoot._requestPermissionCalls, 1);
+  assert.equal(await fs.hasPermission(fakeRoot, "readwrite"), true);
 });

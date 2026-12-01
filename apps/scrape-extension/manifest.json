@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Thomas DRD — Strava Reference Scrape",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Scrape a Strava Reference Profile into Shared State reference/ via File System Access (zip fallback). React-props + week-interval pagination.",
   "action": {
     "default_title": "Scrape Strava Reference Profile",

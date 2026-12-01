@@ -36,7 +36,7 @@ Chrome cannot hard-code an absolute path; you choose the folder in a picker. Pic
 
 1. Open the extension popup → **Choose Shared State folder…** (opens a small window so the picker is not cancelled when the action popup closes).
 2. Navigate to `packages/shared-state` and select it.
-3. Chrome stores the **directory handle** in **IndexedDB** for this extension. Later scrapes reuse it (you may be asked to re-grant write permission after a browser restart).
+3. Chrome stores the **directory handle** in **IndexedDB** for this extension. Later scrapes reuse it. After a browser restart Chrome may prompt again: **Scrape** re-checks permission at the start of the click (before scraping) so `requestPermission` still has user activation. Do not expect a permission prompt mid-scrape.
 
 Default Shared State athlete id in the popup: **`thomas-drd`**.
 
