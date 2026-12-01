@@ -2,12 +2,19 @@ export { scrapeStravaPublic } from "./scrape-strava.js";
 export type { LiveScrapeOptions } from "./scrape-strava.js";
 export {
   ENV_STORAGE_STATE,
+  ENV_CHROME_PROFILE,
+  ENV_CDP_URL,
   defaultStorageStatePath,
+  defaultChromeProfileDir,
+  defaultCdpUrl,
+  connectSystemChrome,
   loginAndSaveStorageState,
   resolveStorageStatePath,
+  resolveChromeProfileDir,
+  resolveCdpUrl,
   storageStateExists,
 } from "./session.js";
-export type { LoginOptions } from "./session.js";
+export type { LoginOptions, ChromeCdpHandle } from "./session.js";
 export { buildFixtureResult, loadFixtureActivities } from "./fixture.js";
 export { writeReferenceArchive } from "./write.js";
 export { buildSummary } from "./summary.js";

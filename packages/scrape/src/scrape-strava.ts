@@ -148,47 +148,71 @@ export interface LiveScrapeOptions {
   browser?: Browser;
   /** Absolute path to Playwright storageState JSON (logged-in Strava session). */
   storageStatePath?: string;
+  /**
+   * Use system Google Chrome over CDP (dedicated profile). Preferred for private
+   * profiles — avoids Playwright Chromium Google OAuth blocks.
+   */
+  useSystemChrome?: boolean;
+  cdpUrl?: string;
+  chromeProfileDir?: string;
 }
 
 async function openContext(options: LiveScrapeOptions): Promise<{
   context: BrowserContext;
   browser: Browser | null;
+  /** Disconnect/close browser we own. */
   own: boolean;
+  /** When true, do not context.close() — CDP default context must stay. */
+  cdp: boolean;
+  dispose?: () => Promise<void>;
 }> {
   if (options.browser) {
-    const context = await options.browser.newContext({
-      storageState: options.storageStatePath,
-      locale: "en-US",
-      userAgent:
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    });
-    return { context, browser: options.browser, own: false };
+    const context =
+      options.browser.contexts()[0] ??
+      (await options.browser.newContext({
+        storageState: options.storageStatePath,
+      }));
+    return { context, browser: options.browser, own: false, cdp: true };
   }
 
+  if (options.useSystemChrome) {
+    const { connectSystemChrome } = await import("./session.js");
+    const handle = await connectSystemChrome({
+      cdpUrl: options.cdpUrl,
+      profileDir: options.chromeProfileDir,
+    });
+    const context = handle.browser.contexts()[0] ?? (await handle.browser.newContext());
+    return {
+      context,
+      browser: handle.browser,
+      own: true,
+      cdp: true,
+      dispose: async () => handle.close({ killChrome: false }),
+    };
+  }
+
+  // Anonymous / storageState-only path (may still hit Google blocks if re-login needed)
   const browser = await chromium.launch({
     headless: options.headless !== false,
-    channel: process.platform === "darwin" ? "chrome" : undefined,
   });
   const context = await browser.newContext({
     storageState: options.storageStatePath,
     locale: "en-US",
-    userAgent:
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
   });
-  return { context, browser, own: true };
+  return { context, browser, own: true, cdp: false };
 }
 
 /**
  * Scrape a Strava Reference Profile with Playwright (no posting credentials).
  *
- * Anonymous mode often hits a login wall on activity feeds. Pass `storageStatePath`
- * from a prior `--login` to reuse a local session (cookies stay off-repo).
+ * Prefer `useSystemChrome` (CDP → real Google Chrome + dedicated profile) for
+ * private Reference Profiles. Optional `storageStatePath` is a cookie snapshot.
  */
 export async function scrapeStravaPublic(options: LiveScrapeOptions): Promise<ScrapeResult> {
-  const { context, browser, own } = await openContext(options);
+  const { context, browser, own, cdp, dispose } = await openContext(options);
 
   try {
-    const page = await context.newPage();
+    const page = context.pages().find((p) => !p.isClosed()) ?? (await context.newPage());
 
     const { athleteId, athlete, activityHrefs, isLoggedIn } = await scrapeAthleteMeta(
       page,
@@ -217,16 +241,18 @@ export async function scrapeStravaPublic(options: LiveScrapeOptions): Promise<Sc
     const uniqueZones = [...new Set(zones)].sort();
     const sportsDetected = mvpSportsIn(activities.map((a) => a.sport));
 
-    const usedSession = Boolean(options.storageStatePath);
+    const usedSession = Boolean(options.storageStatePath) || Boolean(options.useSystemChrome);
     let notes: string;
     if (activities.length === 0) {
       notes = usedSession
         ? isLoggedIn
           ? "Logged-in session used, but no activity rows were found on the profile. Check visibility / friendship, or pass --activity-url."
-          : "storageState was provided but Strava did not report a logged-in session (expired?). Re-run with --login."
-        : "Public athlete page reachable, but no activity rows were visible anonymously (common Strava login wall). Use --login + storageState, pass --activity-url, or --fixture for an MVP seed archive.";
+          : "Session/CDP was used but Strava did not report logged-in (expired?). Re-run with --login against system Chrome."
+        : "Public athlete page reachable, but no activity rows were visible anonymously (common Strava login wall). Use --login (system Chrome CDP), pass --activity-url, or --fixture for an MVP seed archive.";
     } else if (usedSession && isLoggedIn) {
-      notes = "Live scrape with saved Strava storageState (local session).";
+      notes = options.useSystemChrome
+        ? "Live scrape via system Google Chrome CDP (dedicated profile)."
+        : "Live scrape with saved Strava storageState (local session).";
     } else {
       notes =
         "Live public scrape. Distance/duration/elevation may be absent on anonymous activity cards.";
@@ -251,6 +277,7 @@ export async function scrapeStravaPublic(options: LiveScrapeOptions): Promise<Sc
       notes,
       sessionUsed: usedSession,
       sessionLoggedIn: isLoggedIn,
+      cdp: Boolean(options.useSystemChrome),
     };
 
     return {
@@ -259,7 +286,13 @@ export async function scrapeStravaPublic(options: LiveScrapeOptions): Promise<Sc
       summary: buildSummary(activities),
     };
   } finally {
-    await context.close().catch(() => undefined);
-    if (own && browser) await browser.close().catch(() => undefined);
+    if (!cdp) {
+      await context.close().catch(() => undefined);
+    }
+    if (dispose) {
+      await dispose();
+    } else if (own && browser) {
+      await browser.close().catch(() => undefined);
+    }
   }
 }

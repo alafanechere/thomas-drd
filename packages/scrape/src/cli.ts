@@ -4,9 +4,15 @@ import { assertStravaAthleteUrl, parseAthleteIdFromUrl } from "./urls.js";
 import { buildFixtureResult } from "./fixture.js";
 import { scrapeStravaPublic } from "./scrape-strava.js";
 import {
+  ENV_CDP_URL,
+  ENV_CHROME_PROFILE,
   ENV_STORAGE_STATE,
+  defaultChromeProfileDir,
+  defaultCdpUrl,
   defaultStorageStatePath,
   loginAndSaveStorageState,
+  resolveChromeProfileDir,
+  resolveCdpUrl,
   resolveStorageStatePath,
   storageStateExists,
 } from "./session.js";
@@ -20,7 +26,7 @@ Scrape a Strava Reference Profile into Shared State reference/ files only
 (profile-meta.json + activity-archive/). Never writes identity / timeline / coach.
 
 Usage:
-  thomas-scrape --login [--storage-state <path>]
+  thomas-scrape --login
   thomas-scrape --url <strava-athlete-url> --athlete-dir <athletes/<id>>
   thomas-scrape --fixture --athlete-dir <athletes/<id>> [--url <url>]
   thomas-scrape --url <url> --workspace <shared-state-root> --athlete-id <id>
@@ -32,27 +38,31 @@ Options:
   --athlete-id <id>        Athlete id under workspace/athletes/ (default: _example)
   --activity-url <url>     Extra activity URL to include (repeatable)
   --fixture                Write deterministic MVP seed archive (recommended for unlock)
-  --login                  Headed Chrome: log into Strava once, save storageState off-repo
+  --login                  Open system Google Chrome (CDP + dedicated profile); log into Strava there
   --storage-state <path>   Playwright storageState JSON (default: env ${ENV_STORAGE_STATE}
                            or ${defaultStorageStatePath()})
-  --headed                 Run Playwright headed (debug; login always headed)
+  --chrome-profile <path>  Dedicated Chrome user-data-dir (default: ${defaultChromeProfileDir()})
+                           Never your main ~/Library/.../Google/Chrome profile
+  --cdp-url <url>          Chrome DevTools endpoint (default: ${defaultCdpUrl()})
+  --headed                 Legacy anonymous headed scrape (not used with --login / CDP)
   --help                   Show this help
 
-Session (private profiles):
+Session (private profiles — system Chrome only):
   1) thomas-scrape --login
-     → Chrome opens; log into Strava in that window (never paste password in chat).
-     → Press Enter in the terminal; cookies saved off-repo (not committed).
+     → Launches /Applications/Google Chrome.app with --remote-debugging-port
+       and a dedicated user-data-dir under ~/.config/thomas-drd/chrome-profile
+     → ONE ACTION: log into Strava in that Chrome window (Google OAuth works).
+       Do not paste passwords into chat. Leave the window open.
   2) thomas-scrape --url https://www.strava.com/athletes/<id> \\
        --workspace ../shared-state --athlete-id <id>
-     → Reuses storageState automatically when the file exists.
+     → Reuses the same Chrome profile / storageState via CDP.
 
-Environment:
-  ${ENV_STORAGE_STATE}   Override storageState path (never put cookie values here)
+Environment (paths only — never cookie values):
+  ${ENV_STORAGE_STATE}
+  ${ENV_CHROME_PROFILE}
+  ${ENV_CDP_URL}
 
 Examples:
-  pnpm --filter @thomas-drd/scrape exec thomas-scrape --fixture \\
-    --athlete-dir ../shared-state/athletes/_example
-
   thomas-scrape --login
   thomas-scrape --url https://www.strava.com/athletes/63462279 \\
     --workspace ../shared-state --athlete-id thomas-drd
@@ -103,7 +113,8 @@ function resolveAthleteDir(argv: string[]): string {
 }
 
 async function main(): Promise<void> {
-  const argv = process.argv.slice(2);
+  // pnpm sometimes forwards a literal "--" before flags
+  const argv = process.argv.slice(2).filter((a) => a !== "--");
   if (argv.length === 0 || hasFlag(argv, "--help") || hasFlag(argv, "-h")) {
     usage(argv.length === 0 ? 1 : 0);
   }
@@ -114,10 +125,15 @@ async function main(): Promise<void> {
   const activityUrls = flagAll(argv, "--activity-url");
   const headed = hasFlag(argv, "--headed");
   const storageStatePath = resolveStorageStatePath(flagValue(argv, "--storage-state"));
+  const chromeProfileDir = resolveChromeProfileDir(flagValue(argv, "--chrome-profile"));
+  const cdpUrl = resolveCdpUrl(flagValue(argv, "--cdp-url"));
 
   if (doLogin) {
-    await loginAndSaveStorageState({ storageStatePath });
-    // Login-only when no athlete target / url was requested.
+    await loginAndSaveStorageState({
+      storageStatePath,
+      chromeProfileDir,
+      cdpUrl,
+    });
     const wantsScrape = Boolean(urlFlag) || hasFlag(argv, "--athlete-dir") || hasFlag(argv, "--workspace");
     if (!wantsScrape && !fixture) {
       console.log(
@@ -126,6 +142,8 @@ async function main(): Promise<void> {
             ok: true,
             login: true,
             storageStatePath,
+            chromeProfileDir,
+            cdpUrl,
           },
           null,
           2,
@@ -153,9 +171,11 @@ async function main(): Promise<void> {
   }
 
   const hasSession = !fixture && (await storageStateExists(storageStatePath));
-  if (!fixture && !hasSession && !doLogin) {
+  const useSystemChrome = !fixture && (doLogin || hasSession || hasFlag(argv, "--cdp-url") || hasFlag(argv, "--chrome-profile"));
+
+  if (!fixture && !useSystemChrome) {
     console.error(
-      `No storageState at ${storageStatePath}. Anonymous scrape may miss private feeds. Run with --login first, or set ${ENV_STORAGE_STATE}.`,
+      `No local Strava session yet. For private profiles run: thomas-scrape --login (system Chrome CDP). Anonymous scrape may be empty.`,
     );
   }
 
@@ -164,8 +184,11 @@ async function main(): Promise<void> {
     : await scrapeStravaPublic({
         profileUrl: url,
         activityUrls,
-        headless: !headed && !doLogin,
-        storageStatePath: hasSession || doLogin ? storageStatePath : undefined,
+        headless: !headed,
+        useSystemChrome,
+        cdpUrl,
+        chromeProfileDir,
+        storageStatePath: hasSession ? storageStatePath : undefined,
       });
 
   const paths = await writeReferenceArchive({ athleteDir, result });
@@ -179,7 +202,9 @@ async function main(): Promise<void> {
         activityCount: result.activities.length,
         sportsDetected: result.profileMeta.sportsDetected,
         zones: result.profileMeta.zones,
-        storageStatePath: hasSession || doLogin ? storageStatePath : undefined,
+        storageStatePath: hasSession ? storageStatePath : undefined,
+        chromeProfileDir: useSystemChrome ? chromeProfileDir : undefined,
+        cdpUrl: useSystemChrome ? cdpUrl : undefined,
         wrote: paths,
       },
       null,

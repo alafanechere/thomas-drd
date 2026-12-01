@@ -25,6 +25,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "pnpm run build && node --test test/*.test.js",
     "cli": "node dist/cli.js",
+    "login": "node dist/cli.js --login",
     "scrape:example": "node dist/cli.js --fixture --athlete-dir ../shared-state/athletes/_example"
   },
   "engines": {

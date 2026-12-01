@@ -23,65 +23,50 @@ pnpm --filter @thomas-drd/scrape build
 pnpm --filter @thomas-drd/scrape test
 ```
 
-If this package is used **standalone** (outside the monorepo), `cd packages/scrape && npm install && npx playwright install chromium && npm run build`.
-
 ## CLI
 
 ```bash
-# Recommended MVP unlock — fixture seed into the sample athlete
+# MVP unlock — fixture seed
 pnpm --filter @thomas-drd/scrape scrape:example
-# equivalent:
-pnpm --filter @thomas-drd/scrape exec thomas-scrape --fixture \
-  --athlete-dir ../shared-state/athletes/_example
 
-# One-time Strava login (headed Chrome) — cookies saved OFF-REPO
-pnpm --filter @thomas-drd/scrape exec thomas-scrape --login
-# Log into Strava in the window that opens, then press Enter in the terminal.
-# Never paste passwords into chat or put cookie values on argv.
+# Private / friends-only profile — system Google Chrome over CDP
+pnpm --filter @thomas-drd/scrape run login
+# ONE ACTION: in the Google Chrome window that opens (dedicated debug
+# profile under ~/.config/thomas-drd/chrome-profile — not your main Chrome),
+# log into Strava. Google sign-in works there. Do not paste passwords into chat.
 
-# Live scrape (reuses saved storageState when present)
-pnpm --filter @thomas-drd/scrape exec thomas-scrape \
+pnpm --filter @thomas-drd/scrape run cli -- \
   --url https://www.strava.com/athletes/<id> \
   --workspace ../shared-state \
-  --athlete-id _example
-
-# Merge specific activity pages
-thomas-scrape --url https://www.strava.com/athletes/<id> \
-  --athlete-dir /path/to/athletes/my-athlete \
-  --activity-url https://www.strava.com/activities/<id>
+  --athlete-id <id>
 ```
 
-## Local session (private profiles)
+## Local session (system Chrome CDP)
 
-Anonymous scrapes often hit a Strava login wall. For friends-only / private Reference Profiles:
+Playwright Chromium is **not** used for login — Google OAuth blocks automation browsers. `--login` launches real `/Applications/Google Chrome.app` with:
+
+- `--remote-debugging-port=9222`
+- `--user-data-dir=~/.config/thomas-drd/chrome-profile` (dedicated; **never** your main Chrome profile)
 
 | Knob | Purpose |
 |------|---------|
-| `--login` | Opens headed Chrome; you log in once in that window; saves Playwright `storageState` |
-| `--storage-state <path>` | Override path to the JSON file |
-| `THOMAS_SCRAPE_STORAGE_STATE` | Same override via env (**path only** — never put raw cookie strings here) |
+| `--login` | Launch system Chrome + wait for Strava login; save `storageState` off-repo |
+| `--chrome-profile <path>` | Override dedicated user-data-dir |
+| `--cdp-url <url>` | Override DevTools endpoint (default `http://127.0.0.1:9222`) |
+| `--storage-state <path>` | Override storageState JSON path |
+| `THOMAS_SCRAPE_CHROME_PROFILE` | Env override for profile dir (path only) |
+| `THOMAS_SCRAPE_CDP_URL` | Env override for CDP URL |
+| `THOMAS_SCRAPE_STORAGE_STATE` | Env override for storageState path (path only — never raw cookies) |
 
-Default path (gitignored / outside the repo): `~/.config/thomas-drd/strava-storage-state.json`  
-(or `$XDG_CONFIG_HOME/thomas-drd/strava-storage-state.json`).
-
-Do **not** commit storageState files. The package `.gitignore` already blocks `*storage-state*.json`.
+Default storageState: `~/.config/thomas-drd/strava-storage-state.json`  
+Do **not** commit profile dirs or storageState files.
 
 ## Strava public-page limits
 
-Without a session, live mode still extracts public `__NEXT_DATA__` athlete meta (id, name, country) and any `--activity-url` pages that remain readable. Distance / duration / elevation are often omitted on anonymous activity cards.
-
-Use `--fixture` for a full statistical/geographic seed so the Local Viewer can unlock (ADR 0004) and the Coach Agent can read an archive when you do not have a live session.
+Without a session, live mode still extracts public `__NEXT_DATA__` athlete meta and any `--activity-url` pages that remain readable. Use `--fixture` for a full MVP seed when you do not have a live session.
 
 ## Wiring into the monorepo
 
-No root `package.json` change is required when `pnpm-workspace.yaml` already includes `packages/*` (current repo). Optional root README table entry:
-
 | Path | Package | Role |
 |------|---------|------|
-| `packages/scrape` | `@thomas-drd/scrape` | Playwright Reference Profile → Activity Archive |
-
-Optional root script:
-
-```json
-"scrape:example": "pnpm --filter @thomas-drd/scrape scrape:example"
-```
+| `packages/scrape` | `@thomas-drd/scrape` | Playwright / CDP Reference Profile → Activity Archive |
