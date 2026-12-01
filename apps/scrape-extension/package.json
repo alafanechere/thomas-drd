@@ -1,0 +1,14 @@
+{
+  "name": "@thomas-drd/scrape-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chrome MV3 extension: scrape Strava Reference Profile via logged-in session into Shared State reference/",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

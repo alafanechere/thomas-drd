@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Thomas DRD — Strava Reference Scrape",
+  "version": "0.1.0",
+  "description": "Scrape a Strava Reference Profile from your logged-in Chrome session into Shared State reference/ JSON (Activity Archive).",
+  "action": {
+    "default_title": "Scrape Strava Reference Profile",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": ["activeTab", "scripting", "storage", "downloads"],
+  "host_permissions": ["https://www.strava.com/*", "https://strava.com/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://www.strava.com/*", "https://strava.com/*"],
+      "js": [
+        "lib/sports.js",
+        "lib/summary.js",
+        "lib/extract.js",
+        "content/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

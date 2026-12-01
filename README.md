@@ -9,7 +9,9 @@ App code lives here. Athlete data lives in a separate **Shared State** git repo 
 | Path | Package | Role |
 |------|---------|------|
 | [apps/web](apps/web) | `@thomas-drd/web` | Local Viewer (Next.js) — Feed, Detail, Profile, Goals/Plan + FR/EN |
+| [apps/scrape-extension](apps/scrape-extension) | `@thomas-drd/scrape-extension` | Chrome MV3 extension — scrape Strava Reference Profile via logged-in session → `reference/` zip |
 | [packages/shared-state](packages/shared-state) | `@thomas-drd/shared-state` | Athlete Workspace schema, path helpers, sample `athletes/_example/`, LFS/binaries convention |
+| [packages/scrape](packages/scrape) | `@thomas-drd/scrape` | Playwright scrape / fixture seed into Shared State `reference/` (no CDP login) |
 | [packages/photos](packages/photos) | `@thomas-drd/photos` | Local Activity Photo bank (sport×terrain) + assignment into activity `photos/` / `photoRefs` |
 
 ## Docs
