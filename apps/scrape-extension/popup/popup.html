@@ -12,7 +12,9 @@
         <h1>Reference scrape</h1>
         <p class="sub">
           Uses your logged-in Strava Chrome session. Writes Shared State
-          <code>reference/</code> only.
+          <code>reference/</code> only — pick
+          <code>packages/shared-state</code> once, then scrape writes there
+          directly.
         </p>
       </header>
 
@@ -26,15 +28,22 @@
         <input id="maxActivities" type="number" min="1" max="2000" value="80" />
       </label>
 
+      <p id="dirInfo" class="tab-info">Shared State folder: checking…</p>
       <p id="tabInfo" class="tab-info">Detecting active tab…</p>
 
       <div class="actions">
-        <button id="scrapeBtn" type="button">Scrape current tab</button>
+        <button id="pickDirBtn" type="button" class="secondary">Choose Shared State folder…</button>
+      </div>
+
+      <div class="actions">
+        <button id="scrapeBtn" type="button">Scrape → write folder</button>
+        <button id="zipBtn" type="button" class="secondary" title="Optional fallback">Zip download</button>
       </div>
 
       <pre id="status" class="status" hidden></pre>
     </main>
     <script src="../lib/zip.js"></script>
+    <script src="../lib/fs-write.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>
