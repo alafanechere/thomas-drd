@@ -12,6 +12,8 @@ athletes/<athlete-id>/reference/activity-archive/summary.json
 
 Only `reference/` is produced. Athlete Identity / timeline / coach are never touched.
 
+**Primary output:** Chrome **File System Access API** (`showDirectoryPicker`) writes those paths straight into a user-chosen Shared State root. **Zip download** remains an optional fallback.
+
 The Playwright package under `packages/scrape` stays available for **fixture** seeds and anonymous public meta. Prefer this extension when the Reference Profile needs a real Strava login (friends / private-visible activities).
 
 ## Install (load unpacked) — Mac
@@ -20,16 +22,46 @@ The Playwright package under `packages/scrape` stays available for **fixture** s
 2. Enable **Developer mode**
 3. **Load unpacked** → select this folder:
    ```
-   /Users/<you>/…/thomas-drd/apps/scrape-extension
+   /Users/augustin/workspace/thomas-drd/apps/scrape-extension
    ```
 4. After pulling extension fixes: on `chrome://extensions`, click **Reload** on “Thomas DRD — Strava Reference Scrape”, then hard-refresh the Strava athlete tab (`Cmd+R`) before scraping again.
+
+## Pick Shared State once
+
+Chrome cannot hard-code an absolute path; you choose the folder in a picker. Pick the workspace root that **contains** `athletes/` — for this Mac checkout:
+
+```
+/Users/augustin/workspace/thomas-drd/packages/shared-state
+```
+
+1. Open the extension popup → **Choose Shared State folder…** (opens a small window so the picker is not cancelled when the action popup closes).
+2. Navigate to `packages/shared-state` and select it.
+3. Chrome stores the **directory handle** in **IndexedDB** for this extension. Later scrapes reuse it (you may be asked to re-grant write permission after a browser restart).
+
+Default Shared State athlete id in the popup: **`thomas-drd`**.
 
 ## Scrape
 
 1. Log into [strava.com](https://www.strava.com) in the same Chrome profile.
 2. Open the Reference Profile, e.g. `https://www.strava.com/athletes/63462279`.
 3. Click the extension action → confirm **Athlete id** (default `thomas-drd`).
-4. **Scrape current tab** → save the downloaded zip (`thomas-drd-reference.zip`).
+4. **Scrape → write folder** → files land at:
+   ```
+   packages/shared-state/athletes/thomas-drd/reference/profile-meta.json
+   packages/shared-state/athletes/thomas-drd/reference/activity-archive/activities.json
+   packages/shared-state/athletes/thomas-drd/reference/activity-archive/summary.json
+   ```
+5. Optional: **Zip download** if FS Access is unavailable or you prefer the old unzip flow.
+
+Then open the Local Viewer with `?athlete=thomas-drd`. Re-scrape overwrites `reference/` only.
+
+### Zip fallback
+
+```bash
+cd /Users/augustin/workspace/thomas-drd/packages/shared-state
+unzip ~/Downloads/thomas-drd-reference.zip
+# → athletes/thomas-drd/reference/...
+```
 
 ## Pagination (week intervals)
 
@@ -51,30 +83,19 @@ starting at the current ISO week and stepping **backward** (`202601` → `202553
 
 | Cap | Default | Notes |
 |-----|---------|--------|
-| Max activities | **80** (popup editable, hard max **2000**) | Zip / archive size bound |
+| Max activities | **80** (popup editable, hard max **2000**) | Archive size bound |
 | Max week pages | **52** (~1 year) | Stops earlier after **4** consecutive empty weeks |
 | DOM scroll rounds | 20 | Supplement only; week walk is primary |
 
 `profile-meta.json` records `pagination.strategy: "athlete-week-interval"` and a sample of visited week labels.
-
-## Drop into Shared State
-
-Unzip at the Shared State workspace root (the folder that contains `athletes/`), e.g. `packages/shared-state/`:
-
-```bash
-cd /path/to/thomas-drd/packages/shared-state
-unzip ~/Downloads/thomas-drd-reference.zip
-# → athletes/thomas-drd/reference/...
-```
-
-Then open the Local Viewer with `?athlete=thomas-drd`. Re-scrape overwrites `reference/` only.
 
 ## Notes
 
 - Athlete meta comes from page `__NEXT_DATA__` (`pageProps.athlete`).
 - Activity rows come from week-interval XHR + optional feed scroll, then same-origin activity page enrich for sport/date/title (and stats when the session can see them).
 - If Strava does not report logged-in / week fetches return 401, reload the athlete tab after signing in and scrape again.
-- No network calls leave Strava except the download you save locally.
+- FS Access + IndexedDB handle persistence is Chromium-oriented; use zip on browsers without the API.
+- No network calls leave Strava except an optional zip download you save locally.
 
 ## Dev smoke test
 

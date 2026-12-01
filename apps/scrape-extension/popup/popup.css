@@ -72,6 +72,7 @@ header h1 {
 .actions {
   display: flex;
   gap: 8px;
+  margin-bottom: 8px;
 }
 
 button {
@@ -84,6 +85,13 @@ button {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+
+button.secondary {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--border);
+  font-weight: 550;
 }
 
 button:disabled {
