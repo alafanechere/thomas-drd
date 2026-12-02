@@ -43,8 +43,7 @@ Mac quick start (dedicated profile — avoids locking Default):
 
   # Sign into Strava once in that window (Google Sign-In stays in the profile).
 
-  # Terminal 2 — from the repo:
-  pnpm --filter @thomas-drd/scrape-chrome build
+  # Terminal 2 — from the repo (after pnpm install; script builds first):
   pnpm --filter @thomas-drd/scrape-chrome scrape:thomas-drd
 `);
   process.exit(code);

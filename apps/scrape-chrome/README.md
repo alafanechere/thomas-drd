@@ -54,9 +54,8 @@ From the monorepo root (typical Mac path: `/Users/augustin/workspace/thomas-drd`
 
 ```bash
 pnpm install
-pnpm --filter @thomas-drd/scrape build
-pnpm --filter @thomas-drd/scrape-chrome build
 
+# Builds @thomas-drd/scrape + scrape-chrome, then runs the CLI
 # Defaults: Emma Hareng URL → packages/shared-state/athletes/thomas-drd/reference/
 pnpm --filter @thomas-drd/scrape-chrome scrape:thomas-drd
 ```
