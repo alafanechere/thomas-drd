@@ -25,6 +25,34 @@ export function parseActivityIdFromUrl(url: string): string | null {
   }
 }
 
+/**
+ * Prefer the stub whose id matches the activity URL.
+ * Taking `candidates[0]` is wrong on Strava activity pages (related media /
+ * other athletes' activities often appear first) and caused every dump to
+ * overwrite the same `raw/<wrong-id>.json`.
+ */
+export function pickActivityStubForUrl(
+  activityUrl: string,
+  candidates: Array<NormalizedActivityStub | null | undefined>,
+): NormalizedActivityStub | null {
+  const expectedId = parseActivityIdFromUrl(activityUrl);
+  const list = candidates.filter((c): c is NormalizedActivityStub => Boolean(c?.id));
+  if (!list.length) return null;
+  if (expectedId) {
+    const match = list.find((c) => String(c.id) === expectedId);
+    if (match) {
+      return { ...match, id: expectedId, sourceUrl: activityUrl };
+    }
+  }
+  // No id match — keep first candidate but force URL id when known so dumps
+  // never collapse onto an unrelated related-activity id.
+  const first = list[0]!;
+  if (expectedId) {
+    return { ...first, id: expectedId, sourceUrl: activityUrl, _needsEnrich: true };
+  }
+  return { ...first, sourceUrl: activityUrl };
+}
+
 export function zonesFromAthlete(athlete: Record<string, unknown> | null | undefined): string[] {
   if (!athlete) return [];
   const loc = athlete.location;
@@ -148,19 +176,85 @@ export function mergeActivity(
   return merged;
 }
 
-export function extractRoutePayload(raw: Record<string, unknown> | null | undefined): {
+export type RoutePayload = {
   summaryPolyline?: string;
   map?: unknown;
   streams?: unknown;
-} | null {
+};
+
+export function extractRoutePayload(raw: Record<string, unknown> | null | undefined): RoutePayload | null {
   if (!raw) return null;
-  const map = raw.map ?? raw.activityMap ?? (raw.activity as Record<string, unknown> | undefined)?.map;
-  const streams = raw.streams ?? raw.activityStreams;
-  const polyline = mapPolyline(map) ?? (typeof raw.summary_polyline === "string" ? raw.summary_polyline : undefined);
+  const nestedActivity = raw.activity as Record<string, unknown> | undefined;
+  const map =
+    raw.map ??
+    raw.activityMap ??
+    nestedActivity?.map ??
+    nestedActivity?.activityMap;
+  const streams =
+    raw.streams ??
+    raw.activityStreams ??
+    nestedActivity?.streams ??
+    nestedActivity?.activityStreams;
+  const polyline =
+    mapPolyline(map) ??
+    (typeof raw.summary_polyline === "string" ? raw.summary_polyline : undefined) ??
+    (typeof raw.summaryPolyline === "string" ? raw.summaryPolyline : undefined) ??
+    (typeof nestedActivity?.summary_polyline === "string"
+      ? nestedActivity.summary_polyline
+      : undefined);
   if (!polyline && !map && !streams) return null;
   return {
     summaryPolyline: polyline,
     map,
     streams,
   };
+}
+
+/**
+ * Merge route fields from several page sources.
+ *
+ * Important: a present activity stub without `map` must not block richer
+ * `pageProps` / react-mount payloads (unlike `??` short-circuit).
+ */
+export function mergeRoutePayloads(
+  ...sources: Array<Record<string, unknown> | null | undefined>
+): RoutePayload | null {
+  let merged: RoutePayload | null = null;
+  for (const source of sources) {
+    const next = extractRoutePayload(source);
+    if (!next) continue;
+    if (!merged) {
+      merged = { ...next };
+      continue;
+    }
+    merged = {
+      summaryPolyline: merged.summaryPolyline ?? next.summaryPolyline,
+      map: merged.map ?? next.map,
+      streams: merged.streams ?? next.streams,
+    };
+  }
+  return merged;
+}
+
+/** Pull map/streams-bearing objects out of react mounts for route merge. */
+export function routeSourcesFromMounts(
+  mounts: Array<{ props: Record<string, unknown> }>,
+): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const { props } of mounts) {
+    out.push(props);
+    const activity = props.activity;
+    if (activity && typeof activity === "object") {
+      out.push(activity as Record<string, unknown>);
+    }
+    const pageProps = props.pageProps;
+    if (pageProps && typeof pageProps === "object") {
+      out.push(pageProps as Record<string, unknown>);
+      const nested = (pageProps as Record<string, unknown>).activity;
+      if (nested && typeof nested === "object") {
+        out.push(nested as Record<string, unknown>);
+      }
+    }
+  }
+  return out;
 }

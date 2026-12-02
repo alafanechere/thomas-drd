@@ -76,7 +76,12 @@ Useful flags:
 |------|---------|
 | `--max-activities N` | Cap (default / hard max **2000**) |
 | `--skip-activity-pages` | Faster: profile + week intervals only (no routes) |
+| `--workspace <path>` | Shared State root (default: monorepo `packages/shared-state`, even when cwd is `apps/scrape-chrome`) |
 | `--cdp URL` | Override CDP endpoint (`CHROME_CDP_URL` env also works) |
+
+**Output path:** always `packages/shared-state/athletes/<id>/reference/` at the monorepo root (even when `pnpm --filter` sets cwd to `apps/scrape-chrome`). If you previously saw a nested `apps/scrape-chrome/packages/shared-state/…`, delete that nested tree after upgrading — it was a cwd bug.
+
+**Routes / raw counts:** each activity page visit keys dumps by the URL activity id (not the first related activity on the page). stderr logs `Activity pages: visited N/M, enriched …, routes …`. `profile-meta.json` fields `pagination.activityPageVisits`, `rawDumpsCount`, and `routesWrittenCount` must match files under `raw/` and `routes/` after a successful run.
 
 Then open the Local Viewer with `?athlete=thomas-drd`.
 

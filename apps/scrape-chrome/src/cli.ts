@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { resolve } from "node:path";
 import { connectOverCdp, disconnectChrome } from "./connect.js";
+import { defaultSharedStateWorkspace } from "./resolve-workspace.js";
 import { scrapeStravaViaChromeCdp } from "./scrape-cdp.js";
 import { writeChromeReference } from "./write-reference.js";
 import {
@@ -28,7 +29,7 @@ Usage:
 Options:
   --url <url>              Strava athlete URL (default: Emma Hareng ${DEFAULT_URL})
   --athlete-dir <path>     Athlete folder (…/athletes/<id>)
-  --workspace <path>       Shared State root (default: packages/shared-state from cwd)
+  --workspace <path>       Shared State root (default: monorepo packages/shared-state)
   --athlete-id <id>        Athlete id under workspace/athletes/ (default: ${DEFAULT_ATHLETE_ID})
   --cdp <url>              Chrome CDP endpoint (default: http://127.0.0.1:9222 or CHROME_CDP_URL)
   --max-activities <n>     Cap (default ${DEFAULT_MAX_ACTIVITIES}, hard max ${HARD_MAX_ACTIVITIES})
@@ -67,9 +68,10 @@ function resolveAthleteDir(argv: string[]): string {
   const direct = flagValue(argv, "--athlete-dir");
   if (direct) return resolve(direct);
 
-  const workspace =
-    flagValue(argv, "--workspace") ??
-    resolve(process.cwd(), "packages/shared-state");
+  const workspaceFlag = flagValue(argv, "--workspace");
+  const workspace = workspaceFlag
+    ? resolve(workspaceFlag)
+    : defaultSharedStateWorkspace();
   const athleteId = flagValue(argv, "--athlete-id") ?? DEFAULT_ATHLETE_ID;
   return resolve(workspace, "athletes", athleteId);
 }
@@ -93,6 +95,7 @@ async function main(): Promise<void> {
   const skipActivityPages = hasFlag(argv, "--skip-activity-pages");
 
   console.error(`Connecting to Chrome CDP at ${cdpUrl}…`);
+  console.error(`Writing athlete dir: ${athleteDir}`);
   const { browser, page } = await connectOverCdp({ cdpUrl });
 
   try {
@@ -110,6 +113,16 @@ async function main(): Promise<void> {
       rawDumps: result.rawDumps,
     });
 
+    console.error(
+      `Wrote ${result.activities.length} activities, ${paths.rawWritten} raw files, ` +
+        `${paths.routesWritten} routes (${paths.routesSkipped} without map/streams) → ${athleteDir}`,
+    );
+    if (paths.rawWritten !== result.rawDumps.length) {
+      console.error(
+        `warn: raw dump list had ${result.rawDumps.length} entries but only ${paths.rawWritten} unique files on disk`,
+      );
+    }
+
     console.log(
       JSON.stringify(
         {
@@ -118,6 +131,9 @@ async function main(): Promise<void> {
           scrapeMode: result.profileMeta.scrapeMode,
           activityCount: result.activities.length,
           rawDumps: result.rawDumps.length,
+          rawWritten: paths.rawWritten,
+          routesWritten: paths.routesWritten,
+          routesSkipped: paths.routesSkipped,
           sportsDetected: result.profileMeta.sportsDetected,
           zones: result.profileMeta.zones,
           wrote: paths,

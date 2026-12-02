@@ -28,10 +28,12 @@ import {
 import {
   activityFromStub,
   displayName,
-  extractRoutePayload,
   mergeActivity,
+  mergeRoutePayloads,
   parseActivityIdFromUrl,
   parseAthleteIdFromUrl,
+  pickActivityStubForUrl,
+  routeSourcesFromMounts,
   stubToActivity,
   zonesFromAthlete,
 } from "./extract/activity.js";
@@ -162,6 +164,43 @@ async function walkWeekIntervals(
   return { stubs: [...byId.values()], weeksVisited: visited, authError };
 }
 
+/**
+ * Collect candidate stubs from an activity page, then pick by URL id.
+ * Exported for unit tests.
+ */
+export function resolveActivityPageStub(
+  activityUrl: string,
+  mounts: ReactMount[],
+  pageProps: Record<string, unknown> | null,
+  htmlMounts: ReactMount[] = [],
+): NormalizedActivityStub | null {
+  const candidates: NormalizedActivityStub[] = [];
+
+  if (mounts.length) {
+    candidates.push(...activitiesFromReactMounts(mounts, "activity-page"));
+  }
+
+  if (pageProps) {
+    const activity = pageProps.activity as Record<string, unknown> | undefined;
+    if (activity) {
+      const n = normalizeActivityPayload(activity);
+      if (n) candidates.push(n);
+    }
+    const found: unknown[] = [];
+    walkForActivities(pageProps, found);
+    for (const item of found) {
+      const n = normalizeActivityPayload(item);
+      if (n) candidates.push(n);
+    }
+  }
+
+  if (htmlMounts.length) {
+    candidates.push(...activitiesFromReactMounts(htmlMounts, "activity-html"));
+  }
+
+  return pickActivityStubForUrl(activityUrl, candidates);
+}
+
 async function extractActivityPage(
   page: Page,
   activityUrl: string,
@@ -178,41 +217,30 @@ async function extractActivityPage(
   const mounts = (await page.evaluate(collectReactMountsFromDocumentScript())) as ReactMount[];
   const pageProps = meta.nextData?.props?.pageProps ?? null;
 
-  let stub: NormalizedActivityStub | null = null;
-  if (mounts.length) {
-    const fromReact = activitiesFromReactMounts(mounts, "activity-page");
-    stub = fromReact[0] ?? null;
-  }
-  if (!stub && pageProps) {
-    const activity = pageProps.activity as Record<string, unknown> | undefined;
-    if (activity) {
-      stub = normalizeActivityPayload(activity);
-    } else {
-      const found: unknown[] = [];
-      walkForActivities(pageProps, found);
-      if (found[0]) stub = normalizeActivityPayload(found[0]);
-    }
-  }
-
-  // Also try parsing full HTML as a fallback (some pages only embed props in markup).
-  if (!stub) {
+  let stub = resolveActivityPageStub(activityUrl, mounts, pageProps);
+  // Full HTML fallback when live DOM mounts / Next props yielded nothing usable.
+  if (!stub || stub._needsEnrich) {
     const html = await page.content();
     const htmlMounts = collectReactMountsFromHtml(html);
-    const fromHtml = activitiesFromReactMounts(htmlMounts, "activity-html");
-    stub = fromHtml[0] ?? null;
+    const fromHtml = resolveActivityPageStub(activityUrl, mounts, pageProps, htmlMounts);
+    if (fromHtml) stub = fromHtml;
+  }
+
+  const expectedId = parseActivityIdFromUrl(activityUrl) ?? stub?.id ?? "unknown";
+  if (stub && stub.id !== expectedId) {
+    stub = { ...stub, id: expectedId, sourceUrl: activityUrl };
   }
 
   const row = stub ? activityFromStub(stub, activityUrl) : null;
-  const routeSource =
-    (stub as Record<string, unknown> | null) ??
-    (pageProps?.activity as Record<string, unknown> | undefined) ??
-    pageProps;
-  const route = extractRoutePayload(routeSource as Record<string, unknown> | null);
-  const activityId =
-    stub?.id ?? parseActivityIdFromUrl(activityUrl) ?? "unknown";
+  const route = mergeRoutePayloads(
+    stub as Record<string, unknown> | null,
+    pageProps?.activity as Record<string, unknown> | undefined,
+    pageProps,
+    ...routeSourcesFromMounts(mounts),
+  );
 
   const dump: RawActivityDump = {
-    activityId,
+    activityId: expectedId,
     sourceUrl: activityUrl,
     scrapedAt: new Date().toISOString(),
     pageProps,
@@ -353,29 +381,60 @@ export async function scrapeStravaViaChromeCdp(
 
   const ordered = [...byId.values()].slice(0, maxActivities);
   const rawDumps: RawActivityDump[] = [];
+  let visitAttempts = 0;
   let enrichCount = 0;
+  let routesCaptured = 0;
+  let routesMissing = 0;
+  let visitFailures = 0;
 
   if (visitActivityPages) {
     log(options, `Visiting ${ordered.length} activity page(s) for fields + routes…`);
     for (let i = 0; i < ordered.length; i++) {
       const stub = ordered[i]!;
-      const url = stub.sourceUrl ?? `https://www.strava.com/activities/${stub.id.replace(/^strava-/, "")}`;
+      const url =
+        stub.sourceUrl ??
+        `https://www.strava.com/activities/${stub.id.replace(/^strava-/, "")}`;
+      const expectedId =
+        parseActivityIdFromUrl(url) ?? stub.id.replace(/^strava-/, "");
+      visitAttempts += 1;
       if (i === 0 || (i + 1) % 25 === 0 || i === ordered.length - 1) {
         log(options, `  activity ${i + 1}/${ordered.length}: ${url}`);
       }
       try {
         const { row, dump } = await extractActivityPage(page, url);
+        // Always key dumps by the URL we navigated to (never a related-activity id).
+        dump.activityId = expectedId;
+        dump.sourceUrl = url;
         rawDumps.push(dump);
+        const hasRoute = Boolean(
+          dump.route &&
+            (dump.route.summaryPolyline || dump.route.map || dump.route.streams),
+        );
+        if (hasRoute) {
+          routesCaptured += 1;
+        } else {
+          routesMissing += 1;
+          log(options, `  warn: no map/polyline/streams on ${url}`);
+        }
         if (row) {
           enrichCount += 1;
           sourcesUsed.add("activity-page-visit");
-          byId.set(row.id, mergeActivity(byId.get(row.id) ?? stub, row)!);
+          const merged = mergeActivity(byId.get(row.id) ?? stub, {
+            ...row,
+            id: `strava-${expectedId}`,
+            sourceUrl: url,
+          })!;
+          byId.set(merged.id, merged);
+        } else {
+          log(options, `  warn: visited but could not build archive row for ${url}`);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         log(options, `  warn: failed ${url}: ${msg}`);
+        visitFailures += 1;
+        routesMissing += 1;
         rawDumps.push({
-          activityId: stub.id.replace(/^strava-/, ""),
+          activityId: expectedId,
           sourceUrl: url,
           scrapedAt: new Date().toISOString(),
           archiveRow: stub,
@@ -383,6 +442,17 @@ export async function scrapeStravaViaChromeCdp(
       }
       await sleep(activityDelayMs);
     }
+    log(
+      options,
+      `Activity pages: visited ${visitAttempts}/${ordered.length}, ` +
+        `enriched ${enrichCount}, failed ${visitFailures}; ` +
+        `routes ${routesCaptured} captured / ${routesMissing} missing`,
+    );
+  } else {
+    log(
+      options,
+      `Skipped activity pages (--skip-activity-pages); raw/ and routes/ will stay empty`,
+    );
   }
 
   const activities = [...byId.values()]
@@ -406,10 +476,18 @@ export async function scrapeStravaViaChromeCdp(
   } else if (activities.length === 0) {
     notes =
       "Logged-in session detected, but no activity rows were extracted from react-props, week intervals, or activity pages.";
+  } else if (!visitActivityPages) {
+    notes =
+      `Chrome CDP scrape via data-react-props + week intervals` +
+      ` (activity pages skipped — routes not captured). ` +
+      `Walked ${weekWalk.weeksVisited.length} week page(s) ` +
+      `(cap ${MAX_WEEK_INTERVALS} weeks / ${maxActivities} activities). ` +
+      `Sources: ${[...sourcesUsed].join(", ")}.`;
   } else {
     notes =
       `Chrome CDP scrape via data-react-props + week intervals` +
-      ` (visited ${enrichCount}/${ordered.length} activity pages). ` +
+      ` (visited ${visitAttempts}/${ordered.length} activity pages,` +
+      ` enriched ${enrichCount}, routes ${routesCaptured}/${visitAttempts}). ` +
       `Walked ${weekWalk.weeksVisited.length} week page(s) ` +
       `(cap ${MAX_WEEK_INTERVALS} weeks / ${maxActivities} activities). ` +
       `Sources: ${[...sourcesUsed].join(", ")}.`;
@@ -437,7 +515,13 @@ export async function scrapeStravaViaChromeCdp(
       maxWeekIntervals: MAX_WEEK_INTERVALS,
       maxActivities,
       weeksVisitedCount: weekWalk.weeksVisited.length,
-      activityPageVisits: enrichCount,
+      /** Actual navigations attempted (not merely enriched rows). */
+      activityPageVisits: visitAttempts,
+      activityPagesEnriched: enrichCount,
+      activityPageFailures: visitFailures,
+      routesCaptured,
+      routesMissing,
+      activityPagesSkipped: !visitActivityPages,
     },
     extractSources: [...sourcesUsed].sort(),
     rawDumpsCount: rawDumps.length,
