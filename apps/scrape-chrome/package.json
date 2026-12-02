@@ -1,0 +1,41 @@
+{
+  "name": "@thomas-drd/scrape-chrome",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Playwright CDP scraper: attach to Augustin's Chrome (logged-in Strava) → Shared State reference/",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "thomas-scrape-chrome": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "pnpm run build && node --test test/*.test.js",
+    "cli": "node dist/cli.js",
+    "scrape:thomas-drd": "node dist/cli.js --athlete-id thomas-drd --url https://www.strava.com/athletes/63462279"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@thomas-drd/scrape": "workspace:*",
+    "playwright": "^1.49.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.1",
+    "typescript": "^5.9.3"
+  },
+  "license": "MIT"
+}
