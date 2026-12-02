@@ -8,6 +8,22 @@ importers:
 
   .: {}
 
+  apps/scrape-chrome:
+    dependencies:
+      '@thomas-drd/scrape':
+        specifier: workspace:*
+        version: link:../../packages/scrape
+      playwright:
+        specifier: ^1.49.1
+        version: 1.65.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.19.1
+        version: 22.20.7
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   apps/web:
     dependencies:
       '@thomas-drd/shared-state':

@@ -52,9 +52,9 @@ Anonymous browsers currently hit a login wall on athlete activity feeds. Live mo
 
 Use `--fixture` for a full statistical/geographic seed so the Local Viewer can unlock (ADR 0004) and the Coach Agent can read an archive.
 
-For a **logged-in** Reference Profile (friends / private-visible activities), prefer the Chrome extension — it reuses your existing Strava session with no Playwright auth/CDP:
+For a **logged-in** Reference Profile (friends / private-visible activities), attach Playwright to your real Chrome via CDP (Google Sign-In already done in that profile):
 
-→ [apps/scrape-extension/README.md](../../apps/scrape-extension/README.md)
+→ [apps/scrape-chrome/README.md](../../apps/scrape-chrome/README.md)
 
 ## Wiring into the monorepo
 

@@ -19,7 +19,7 @@ export interface ProfileMeta {
   /** Display name seen on the public page — reference only, not Athlete Identity. */
   sourceDisplayName?: string;
   /** How the archive was produced. */
-  scrapeMode?: "live" | "fixture" | "live+activities";
+  scrapeMode?: "live" | "fixture" | "live+activities" | "chrome-cdp";
   scraperVersion?: string;
   notes?: string;
   [key: string]: unknown;
