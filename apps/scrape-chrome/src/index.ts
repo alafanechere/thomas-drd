@@ -1,6 +1,6 @@
 export { connectOverCdp, disconnectChrome } from "./connect.js";
 export type { ConnectOptions, ConnectedChrome } from "./connect.js";
-export { scrapeStravaViaChromeCdp } from "./scrape-cdp.js";
+export { scrapeStravaViaChromeCdp, resolveActivityPageStub } from "./scrape-cdp.js";
 export type { ChromeCdpScrapeOptions, ChromeCdpScrapeResult } from "./scrape-cdp.js";
 export { writeChromeReference } from "./write-reference.js";
 export type {
@@ -8,6 +8,17 @@ export type {
   WriteChromeReferenceOptions,
   WriteChromeReferencePaths,
 } from "./write-reference.js";
+export {
+  defaultSharedStateWorkspace,
+  findSharedStateRoot,
+} from "./resolve-workspace.js";
+export {
+  extractRoutePayload,
+  mergeRoutePayloads,
+  pickActivityStubForUrl,
+  routeSourcesFromMounts,
+} from "./extract/activity.js";
+export type { RoutePayload } from "./extract/activity.js";
 export {
   SCRAPER_VERSION,
   DEFAULT_MAX_ACTIVITIES,

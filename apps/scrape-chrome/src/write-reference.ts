@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ArchiveActivity, ArchiveSummary, ProfileMeta, ScrapeResult } from "@thomas-drd/scrape";
 
@@ -30,6 +30,12 @@ export interface WriteChromeReferencePaths {
   rawDir: string;
   routesDir: string;
   layoutDocPath: string;
+  /** Number of `routes/<id>.json` files written (0 if none had map/polyline/streams). */
+  routesWritten: number;
+  /** Number of raw dumps that had no route payload. */
+  routesSkipped: number;
+  /** Number of unique `raw/<id>.json` files written. */
+  rawWritten: number;
 }
 
 /**
@@ -57,6 +63,11 @@ export async function writeChromeReference(
   const archiveDir = join(referenceDir, "activity-archive");
   const rawDir = join(archiveDir, "raw");
   const routesDir = join(archiveDir, "routes");
+
+  // Wipe prior raw/routes so on-disk file counts match this run's dumps
+  // (avoids stale single-file leftovers when ids were previously wrong).
+  await rm(rawDir, { recursive: true, force: true });
+  await rm(routesDir, { recursive: true, force: true });
   await mkdir(rawDir, { recursive: true });
   await mkdir(routesDir, { recursive: true });
 
@@ -65,14 +76,40 @@ export async function writeChromeReference(
   const summaryPath = join(archiveDir, "summary.json");
   const layoutDocPath = join(referenceDir, "RAW-LAYOUT.md");
 
-  await writeFile(profileMetaPath, `${JSON.stringify(result.profileMeta, null, 2)}\n`, "utf8");
+  // Keep profile-meta dump counts aligned with files we are about to write.
+  const routesToWrite = rawDumps.filter(
+    (d) => d.route && (d.route.summaryPolyline || d.route.map || d.route.streams),
+  ).length;
+  const profileMeta: ProfileMeta = {
+    ...result.profileMeta,
+    rawDumpsCount: rawDumps.length,
+    routesWrittenCount: routesToWrite,
+  };
+
+  await writeFile(profileMetaPath, `${JSON.stringify(profileMeta, null, 2)}\n`, "utf8");
   await writeFile(activitiesPath, `${JSON.stringify(result.activities, null, 2)}\n`, "utf8");
   await writeFile(summaryPath, `${JSON.stringify(result.summary, null, 2)}\n`, "utf8");
   await writeFile(layoutDocPath, rawLayoutMarkdown(), "utf8");
 
+  let routesWritten = 0;
+  let routesSkipped = 0;
+  let rawWritten = 0;
+  const seenRawIds = new Set<string>();
+
   for (const dump of rawDumps) {
     const id = dump.activityId.replace(/^strava-/, "");
-    await writeFile(join(rawDir, `${id}.json`), `${JSON.stringify(dump, null, 2)}\n`, "utf8");
+    if (!id || id === "unknown") {
+      routesSkipped += 1;
+      continue;
+    }
+    if (seenRawIds.has(id)) {
+      // Should not happen after URL-keyed dumps; keep last write but count once.
+      await writeFile(join(rawDir, `${id}.json`), `${JSON.stringify(dump, null, 2)}\n`, "utf8");
+    } else {
+      seenRawIds.add(id);
+      await writeFile(join(rawDir, `${id}.json`), `${JSON.stringify(dump, null, 2)}\n`, "utf8");
+      rawWritten += 1;
+    }
     if (dump.route && (dump.route.summaryPolyline || dump.route.map || dump.route.streams)) {
       await writeFile(
         join(routesDir, `${id}.json`),
@@ -88,10 +125,31 @@ export async function writeChromeReference(
         )}\n`,
         "utf8",
       );
+      routesWritten += 1;
+    } else {
+      routesSkipped += 1;
     }
   }
 
-  return { profileMetaPath, activitiesPath, summaryPath, rawDir, routesDir, layoutDocPath };
+  if (rawWritten !== rawDumps.length) {
+    // Re-write meta with reconciled on-disk counts when duplicates collapsed.
+    profileMeta.rawDumpsCount = rawWritten;
+    profileMeta.routesWrittenCount = routesWritten;
+    profileMeta.rawDumpsDuplicateIdsCollapsed = rawDumps.length - rawWritten;
+    await writeFile(profileMetaPath, `${JSON.stringify(profileMeta, null, 2)}\n`, "utf8");
+  }
+
+  return {
+    profileMetaPath,
+    activitiesPath,
+    summaryPath,
+    rawDir,
+    routesDir,
+    layoutDocPath,
+    routesWritten,
+    routesSkipped,
+    rawWritten,
+  };
 }
 
 function rawLayoutMarkdown(): string {
