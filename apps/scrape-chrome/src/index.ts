@@ -1,5 +1,11 @@
 export { connectOverCdp, disconnectChrome } from "./connect.js";
 export type { ConnectOptions, ConnectedChrome } from "./connect.js";
+export {
+  createProgressLogger,
+  formatProgressLine,
+  formatProgressTime,
+} from "./progress-log.js";
+export type { ProgressLogger, ProgressStep } from "./progress-log.js";
 export { scrapeStravaViaChromeCdp, resolveActivityPageStub } from "./scrape-cdp.js";
 export type { ChromeCdpScrapeOptions, ChromeCdpScrapeResult } from "./scrape-cdp.js";
 export { writeChromeReference } from "./write-reference.js";

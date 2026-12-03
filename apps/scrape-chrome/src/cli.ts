@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { resolve } from "node:path";
 import { connectOverCdp, disconnectChrome } from "./connect.js";
+import { createProgressLogger } from "./progress-log.js";
 import { defaultSharedStateWorkspace } from "./resolve-workspace.js";
 import { scrapeStravaViaChromeCdp } from "./scrape-cdp.js";
 import { writeChromeReference } from "./write-reference.js";
@@ -20,6 +21,9 @@ Attach to an already-running Chrome (CDP) that is logged into Strava, scrape a
 Reference Profile, and write Shared State reference/ JSON (Viewer-compatible + raw dumps).
 
 Does NOT launch Chromium and does NOT automate Google OAuth.
+
+Progress lines go to stderr as: HH:MM:SS [step] message
+  steps: cdp | session | feed | activity | route | write | done | warn | error
 
 Usage:
   thomas-scrape-chrome --athlete-id thomas-drd
@@ -84,6 +88,7 @@ async function main(): Promise<void> {
 
   const url = flagValue(argv, "--url") ?? DEFAULT_URL;
   const athleteDir = resolveAthleteDir(argv);
+  const referenceDir = resolve(athleteDir, "reference");
   const cdpUrl = flagValue(argv, "--cdp") ?? process.env.CHROME_CDP_URL ?? "http://127.0.0.1:9222";
   const maxRaw = flagValue(argv, "--max-activities");
   const maxActivities = maxRaw
@@ -94,9 +99,18 @@ async function main(): Promise<void> {
   }
   const skipActivityPages = hasFlag(argv, "--skip-activity-pages");
 
-  console.error(`Connecting to Chrome CDP at ${cdpUrl}…`);
-  console.error(`Writing athlete dir: ${athleteDir}`);
-  const { browser, page } = await connectOverCdp({ cdpUrl });
+  const log = createProgressLogger();
+  log("cdp", `thomas-scrape-chrome v${SCRAPER_VERSION}`);
+  log("cdp", `endpoint=${cdpUrl}`);
+  log("write", `athleteDir=${athleteDir}`);
+  log("write", `output → ${referenceDir}`);
+  log(
+    "cdp",
+    `profileUrl=${url} maxActivities=${maxActivities}` +
+      ` visitActivityPages=${!skipActivityPages}`,
+  );
+
+  const { browser, page } = await connectOverCdp({ cdpUrl, log });
 
   try {
     const result = await scrapeStravaViaChromeCdp({
@@ -104,8 +118,21 @@ async function main(): Promise<void> {
       profileUrl: url,
       maxActivities,
       visitActivityPages: !skipActivityPages,
-      onProgress: (m) => console.error(m),
+      log,
     });
+
+    const pagination = result.profileMeta.pagination as
+      | { weeksVisitedCount?: number; activityPageVisits?: number }
+      | undefined;
+    const listed = pagination?.weeksVisitedCount;
+    const visits = pagination?.activityPageVisits ?? 0;
+    log(
+      "write",
+      `scrape finished — activitiesListed=${result.activities.length}` +
+        ` weeksVisited=${listed ?? "?"}` +
+        ` pagesVisited=${visits}` +
+        ` rawDumps=${result.rawDumps.length}; writing reference/…`,
+    );
 
     const paths = await writeChromeReference({
       athleteDir,
@@ -113,23 +140,37 @@ async function main(): Promise<void> {
       rawDumps: result.rawDumps,
     });
 
-    console.error(
-      `Wrote ${result.activities.length} activities, ${paths.rawWritten} raw files, ` +
-        `${paths.routesWritten} routes (${paths.routesSkipped} without map/streams) → ${athleteDir}`,
+    log(
+      "write",
+      `raw dumps written=${paths.rawWritten}` +
+        ` routes written=${paths.routesWritten}` +
+        ` routes skipped/null=${paths.routesSkipped}`,
     );
     if (paths.rawWritten !== result.rawDumps.length) {
-      console.error(
-        `warn: raw dump list had ${result.rawDumps.length} entries but only ${paths.rawWritten} unique files on disk`,
+      log(
+        "warn",
+        `raw dump list had ${result.rawDumps.length} entries but only ${paths.rawWritten} unique files on disk`,
       );
     }
+
+    log(
+      "done",
+      `summary activitiesListed=${result.activities.length}` +
+        ` pagesVisited=${visits}` +
+        ` rawDumps=${paths.rawWritten}` +
+        ` routesWritten=${paths.routesWritten}` +
+        ` output=${referenceDir}`,
+    );
 
     console.log(
       JSON.stringify(
         {
           ok: true,
           athleteDir,
+          referenceDir,
           scrapeMode: result.profileMeta.scrapeMode,
           activityCount: result.activities.length,
+          pagesVisited: visits,
           rawDumps: result.rawDumps.length,
           rawWritten: paths.rawWritten,
           routesWritten: paths.routesWritten,
@@ -143,6 +184,7 @@ async function main(): Promise<void> {
       ),
     );
   } finally {
+    log("cdp", "disconnecting Playwright from Chrome (browser stays open)");
     await disconnectChrome(browser);
   }
 }
