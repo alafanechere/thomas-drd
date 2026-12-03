@@ -81,7 +81,23 @@ Useful flags:
 
 **Output path:** always `packages/shared-state/athletes/<id>/reference/` at the monorepo root (even when `pnpm --filter` sets cwd to `apps/scrape-chrome`). If you previously saw a nested `apps/scrape-chrome/packages/shared-state/…`, delete that nested tree after upgrading — it was a cwd bug.
 
-**Routes / raw counts:** each activity page visit keys dumps by the URL activity id (not the first related activity on the page). stderr logs `Activity pages: visited N/M, enriched …, routes …`. `profile-meta.json` fields `pagination.activityPageVisits`, `rawDumpsCount`, and `routesWrittenCount` must match files under `raw/` and `routes/` after a successful run.
+**Routes / raw counts:** each activity page visit keys dumps by the URL activity id (not the first related activity on the page). `profile-meta.json` fields `pagination.activityPageVisits`, `rawDumpsCount`, and `routesWrittenCount` must match files under `raw/` and `routes/` after a successful run.
+
+### Live progress (stderr)
+
+While a scrape runs, stderr prints timestamped step lines (no huge HTML/JSON):
+
+```
+17:42:01 [cdp] connecting to http://127.0.0.1:9222…
+17:42:01 [session] athleteId=63462279 loggedIn=true …
+17:42:02 [feed] week 202648: +3 new (3 in response, 12 unique so far)
+17:42:10 [activity] 1/50 id=123 GET https://www.strava.com/activities/123
+17:42:11 [route] 1/50 id=123 written (polyline+map)
+17:42:11 [activity] 1/50 id=123 ok sport=running date=2026-11-28 route=written (polyline+map)
+17:45:00 [done] summary activitiesListed=50 pagesVisited=50 rawDumps=50 routesWritten=48 output=…/packages/shared-state/athletes/thomas-drd/reference
+```
+
+Steps: `cdp` · `session` · `feed` · `activity` · `route` · `write` · `done` · `warn` · `error`.
 
 Then open the Local Viewer with `?athlete=thomas-drd`.
 

@@ -44,6 +44,7 @@ import {
   prevWeekInterval,
 } from "./extract/weeks.js";
 import type { RawActivityDump } from "./write-reference.js";
+import { createProgressLogger, type ProgressLogger } from "./progress-log.js";
 
 export interface ChromeCdpScrapeOptions {
   page: Page;
@@ -53,7 +54,13 @@ export interface ChromeCdpScrapeOptions {
   visitActivityPages?: boolean;
   /** Delay between activity page visits (ms). */
   activityDelayMs?: number;
+  /**
+   * Optional sink for formatted progress lines (already tagged/timestamped).
+   * Prefer `log` for structured step logging. When neither is set, lines go to stderr.
+   */
   onProgress?: (message: string) => void;
+  /** Structured progress logger (step + message). Overrides default stderr logger. */
+  log?: ProgressLogger;
 }
 
 export interface ChromeCdpScrapeResult extends ScrapeResult {
@@ -64,9 +71,25 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function log(options: ChromeCdpScrapeOptions, message: string): void {
-  options.onProgress?.(message);
-  console.error(message);
+function resolveLogger(options: ChromeCdpScrapeOptions): ProgressLogger {
+  if (options.log) return options.log;
+  // When onProgress is provided (e.g. CLI), write through it only — avoid double stderr.
+  if (options.onProgress) {
+    return createProgressLogger({
+      write: options.onProgress,
+      onProgress: undefined,
+    });
+  }
+  return createProgressLogger();
+}
+
+function routeCaptureLabel(route: RawActivityDump["route"]): string {
+  if (!route) return "null";
+  const parts: string[] = [];
+  if (route.summaryPolyline) parts.push("polyline");
+  if (route.map) parts.push("map");
+  if (route.streams) parts.push("streams");
+  return parts.length ? parts.join("+") : "null";
 }
 
 async function readCsrf(page: Page): Promise<string | null> {
@@ -124,7 +147,7 @@ async function walkWeekIntervals(
   athleteId: string,
   maxActivities: number,
   csrfToken: string | null,
-  options: ChromeCdpScrapeOptions,
+  log: ProgressLogger,
 ): Promise<{
   stubs: NormalizedActivityStub[];
   weeksVisited: string[];
@@ -136,30 +159,56 @@ async function walkWeekIntervals(
   let authError: Error | null = null;
   const visited: string[] = [];
 
+  log(
+    "feed",
+    `starting week pagination (cap ${MAX_WEEK_INTERVALS} weeks / ${maxActivities} activities, stop after ${MAX_EMPTY_WEEKS} empty)`,
+  );
+
   for (let i = 0; i < MAX_WEEK_INTERVALS && byId.size < maxActivities; i++) {
     const label = formatWeekInterval(year, week);
     visited.push(label);
-    if (i === 0 || i % 10 === 0) {
-      log(options, `  week interval ${label} (${byId.size} activities so far)`);
-    }
+    const before = byId.size;
     const pageResult = await fetchIntervalInPage(page, athleteId, label, csrfToken);
     if (pageResult.authError) {
       authError = pageResult.authError;
+      log("error", `week ${label}: auth failed (${pageResult.status}) — ${pageResult.authError.message}`);
       break;
     }
-    if (!pageResult.rows.length) {
+    if (!pageResult.ok) {
+      log(
+        "warn",
+        `week ${label}: HTTP ${pageResult.status} — skipping (activities so far ${byId.size})`,
+      );
+    } else if (!pageResult.rows.length) {
       emptyStreak += 1;
-      if (emptyStreak >= MAX_EMPTY_WEEKS) break;
+      log(
+        "feed",
+        `week ${label}: empty (${emptyStreak}/${MAX_EMPTY_WEEKS} empty streak, activities so far ${byId.size})`,
+      );
+      if (emptyStreak >= MAX_EMPTY_WEEKS) {
+        log("feed", `stopping pagination after ${MAX_EMPTY_WEEKS} consecutive empty weeks`);
+        break;
+      }
     } else {
       emptyStreak = 0;
       for (const row of pageResult.rows) {
         if (byId.size >= maxActivities) break;
         if (!byId.has(row.id)) byId.set(row.id, row);
       }
+      const added = byId.size - before;
+      log(
+        "feed",
+        `week ${label}: +${added} new (${pageResult.rows.length} in response, ${byId.size} unique so far)`,
+      );
     }
     await sleep(120);
     ({ year, week } = prevWeekInterval(year, week));
   }
+
+  log(
+    "feed",
+    `pagination done — ${visited.length} week(s) visited, ${byId.size} unique activit${byId.size === 1 ? "y" : "ies"} listed`,
+  );
 
   return { stubs: [...byId.values()], weeksVisited: visited, authError };
 }
@@ -271,8 +320,9 @@ export async function scrapeStravaViaChromeCdp(
   const activityDelayMs = options.activityDelayMs ?? 150;
   const page = options.page;
   const profileUrl = options.profileUrl.split("#")[0]!.split("?")[0]!;
+  const log = resolveLogger(options);
 
-  log(options, `Navigating to ${profileUrl}`);
+  log("session", `navigating to athlete profile ${profileUrl}`);
   await page.goto(profileUrl, { waitUntil: "domcontentloaded", timeout: 60_000 });
   await sleep(800);
 
@@ -307,6 +357,26 @@ export async function scrapeStravaViaChromeCdp(
     Boolean(pageProps.currentAthlete) ||
     Boolean(csrfToken);
 
+  const loginSignals: string[] = [];
+  if (pageProps.isLoggedIn === true) loginSignals.push("pageProps.isLoggedIn");
+  if (pageProps.currentAthlete) loginSignals.push("pageProps.currentAthlete");
+  if (csrfToken) loginSignals.push("csrf-meta");
+  log(
+    "session",
+    `athleteId=${athleteId}` +
+      ` displayName=${athlete ? displayName(athlete) ?? "(none)" : "(none)"}` +
+      ` loggedIn=${isLoggedIn}` +
+      (loginSignals.length ? ` signals=[${loginSignals.join(", ")}]` : " signals=[]") +
+      ` profileHooks=${pageHooksActivities.length} activities` +
+      ` reactMounts=${mounts.length}`,
+  );
+  if (!isLoggedIn) {
+    log(
+      "warn",
+      "Strava session does not look logged-in — week XHR may 401/403. Sign in in this Chrome profile and re-run.",
+    );
+  }
+
   const sourcesUsed = new Set<string>();
   if (pageHooksActivities.length) sourcesUsed.add("page-data-react-props");
   if (csrfToken) sourcesUsed.add("csrf-token-meta");
@@ -320,8 +390,7 @@ export async function scrapeStravaViaChromeCdp(
     }
   }
 
-  log(options, `Athlete ${athleteId}; loggedIn=${isLoggedIn}; walking week intervals…`);
-  const weekWalk = await walkWeekIntervals(page, athleteId, maxActivities, csrfToken, options);
+  const weekWalk = await walkWeekIntervals(page, athleteId, maxActivities, csrfToken, log);
   if (weekWalk.stubs.length) sourcesUsed.add("athlete-week-interval");
 
   const byId = new Map<string, ArchiveActivity>();
@@ -388,7 +457,10 @@ export async function scrapeStravaViaChromeCdp(
   let visitFailures = 0;
 
   if (visitActivityPages) {
-    log(options, `Visiting ${ordered.length} activity page(s) for fields + routes…`);
+    log(
+      "activity",
+      `visiting ${ordered.length} activity page(s) for fields + routes (delay ${activityDelayMs}ms)`,
+    );
     for (let i = 0; i < ordered.length; i++) {
       const stub = ordered[i]!;
       const url =
@@ -396,26 +468,24 @@ export async function scrapeStravaViaChromeCdp(
         `https://www.strava.com/activities/${stub.id.replace(/^strava-/, "")}`;
       const expectedId =
         parseActivityIdFromUrl(url) ?? stub.id.replace(/^strava-/, "");
+      const n = i + 1;
       visitAttempts += 1;
-      if (i === 0 || (i + 1) % 25 === 0 || i === ordered.length - 1) {
-        log(options, `  activity ${i + 1}/${ordered.length}: ${url}`);
-      }
+      log("activity", `${n}/${ordered.length} id=${expectedId} GET ${url}`);
       try {
         const { row, dump } = await extractActivityPage(page, url);
         // Always key dumps by the URL we navigated to (never a related-activity id).
         dump.activityId = expectedId;
         dump.sourceUrl = url;
         rawDumps.push(dump);
-        const hasRoute = Boolean(
-          dump.route &&
-            (dump.route.summaryPolyline || dump.route.map || dump.route.streams),
-        );
+        const routeParts = routeCaptureLabel(dump.route);
+        const hasRoute = routeParts !== "null";
+        const routeStatus = hasRoute ? `written (${routeParts})` : "null";
         if (hasRoute) {
           routesCaptured += 1;
         } else {
           routesMissing += 1;
-          log(options, `  warn: no map/polyline/streams on ${url}`);
         }
+        log("route", `${n}/${ordered.length} id=${expectedId} ${routeStatus}`);
         if (row) {
           enrichCount += 1;
           sourcesUsed.add("activity-page-visit");
@@ -425,14 +495,22 @@ export async function scrapeStravaViaChromeCdp(
             sourceUrl: url,
           })!;
           byId.set(merged.id, merged);
+          log(
+            "activity",
+            `${n}/${ordered.length} id=${expectedId} ok sport=${row.sport} date=${row.date} route=${routeStatus}`,
+          );
         } else {
-          log(options, `  warn: visited but could not build archive row for ${url}`);
+          log(
+            "activity",
+            `${n}/${ordered.length} id=${expectedId} skip reason=no-archive-row route=${routeStatus}`,
+          );
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        log(options, `  warn: failed ${url}: ${msg}`);
         visitFailures += 1;
         routesMissing += 1;
+        log("activity", `${n}/${ordered.length} id=${expectedId} fail reason=${msg}`);
+        log("route", `${n}/${ordered.length} id=${expectedId} error`);
         rawDumps.push({
           activityId: expectedId,
           sourceUrl: url,
@@ -443,15 +521,15 @@ export async function scrapeStravaViaChromeCdp(
       await sleep(activityDelayMs);
     }
     log(
-      options,
-      `Activity pages: visited ${visitAttempts}/${ordered.length}, ` +
+      "activity",
+      `pages done — visited ${visitAttempts}/${ordered.length}, ` +
         `enriched ${enrichCount}, failed ${visitFailures}; ` +
-        `routes ${routesCaptured} captured / ${routesMissing} missing`,
+        `routes captured ${routesCaptured} / missing ${routesMissing}`,
     );
   } else {
     log(
-      options,
-      `Skipped activity pages (--skip-activity-pages); raw/ and routes/ will stay empty`,
+      "activity",
+      "skipped (--skip-activity-pages); raw/ and routes/ will stay empty",
     );
   }
 
